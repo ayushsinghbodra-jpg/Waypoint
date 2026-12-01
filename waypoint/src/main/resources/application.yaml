@@ -20,3 +20,21 @@ spring:
 short-server:
   base-url: ${BASE_URL:http://localhost:8080/}
   hash-id-salt : ${HASH_ID_SALT}
+
+  rate-limit:
+    api:
+      capacity: ${API_RATE_LIMIT_CAPACITY:10}
+      window: ${API_RATE_LIMIT_WINDOW:1m}
+    redirect:
+      capacity: ${REDIRECT_RATE_LIMIT_CAPACITY:120}
+      window: ${REDIRECT_RATE_LIMIT_WINDOW:1m}
+
+server:
+  # Forwarded headers (X-Forwarded-For etc.) are IGNORED unless this is "native".
+  # Behind a reverse proxy set FORWARD_HEADERS_STRATEGY=native and list the
+  # proxy addresses (regex) in TRUSTED_PROXIES; only requests that arrive from
+  # one of those addresses are allowed to say who the real client is.
+  forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:none}
+  tomcat:
+    remoteip:
+      internal-proxies: ${TRUSTED_PROXIES:127\.0\.0\.1|0:0:0:0:0:0:0:1|::1}

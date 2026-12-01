@@ -1,7 +1,6 @@
 package com.ayush.waypoint.service;
 
 import com.ayush.waypoint.support.AbstractIntegrationTest;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -23,7 +22,6 @@ class ConcurrentShorteningIntegrationTest extends AbstractIntegrationTest {
     @Autowired
     private ShortUrlService shortUrlService;
 
-    @Disabled("Known bug #1: reproduces DataIntegrityViolationException (duplicate key). Re-enabled with the fix in Phase 2.")
     @Test
     void parallelRequestsForTheSameNewUrlAllSucceedWithOneRow() throws Exception {
         String url = "https://example.com/concurrent";

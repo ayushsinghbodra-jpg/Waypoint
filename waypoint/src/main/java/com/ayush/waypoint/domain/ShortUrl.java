@@ -1,6 +1,5 @@
     package com.ayush.waypoint.domain;
 
-    import lombok.*;
     import org.springframework.data.annotation.CreatedDate;
     import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 

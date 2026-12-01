@@ -7,7 +7,6 @@ import com.ayush.waypoint.exception.NotFoundException;
 import com.ayush.waypoint.service.ShortUrlService;
 import com.ayush.waypoint.utils.ApiUtils;
 import com.ayush.waypoint.utils.UrlShortUtil;
-import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -30,7 +29,7 @@ public class ShortUrlController {
     public ShortUrlController(ConfigProperty configProperty, ShortUrlService shortUrlService, UrlShortUtil urlShortUtil) {
         this.configProperty = configProperty;
         this.shortUrlService = shortUrlService;
-        this.urlShortUtil = new UrlShortUtil(configProperty.getHashIdSalt());
+        this.urlShortUtil = urlShortUtil;
     }
 
     @PostMapping("")

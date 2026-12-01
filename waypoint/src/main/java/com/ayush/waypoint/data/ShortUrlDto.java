@@ -1,6 +1,6 @@
 package com.ayush.waypoint.data;
 
-import lombok.Getter;
+import com.ayush.waypoint.validation.AllowedTargetUrl;
 import org.hibernate.validator.constraints.URL;
 
 import jakarta.validation.constraints.NotEmpty;
@@ -11,6 +11,7 @@ public class ShortUrlDto {
         @NotEmpty(message = "Url must be not empty")
         @Size(max = 1000, message = "Url length must be under 1000")
         @URL(message = "Url is invalid")
+        @AllowedTargetUrl
         private String url;
 
         public String getUrl() {

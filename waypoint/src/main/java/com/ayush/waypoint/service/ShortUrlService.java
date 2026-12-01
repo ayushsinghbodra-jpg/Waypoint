@@ -3,34 +3,46 @@ package com.ayush.waypoint.service;
 import com.ayush.waypoint.domain.ShortUrl;
 import com.ayush.waypoint.exception.NotFoundException;
 import com.ayush.waypoint.repository.ShortUrlRepository;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
-
-import java.util.Optional;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class ShortUrlService {
 
     private static final Logger log = LoggerFactory.getLogger(ShortUrlService.class);
     private final ShortUrlRepository shortUrlRepository;
+    private final TransactionTemplate transactionTemplate;
 
-    public ShortUrlService(ShortUrlRepository shortUrlRepository) {
+    public ShortUrlService(ShortUrlRepository shortUrlRepository, PlatformTransactionManager transactionManager) {
         this.shortUrlRepository = shortUrlRepository;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
-    @Transactional
+    /**
+     * Returns the short URL for {@code url}, creating it if needed.
+     *
+     * <p>Two requests for the same new URL can both miss the lookup and both try
+     * to insert; the database's unique constraint lets exactly one win. This is
+     * deliberately not {@code @Transactional}: the constraint violation surfaces
+     * when the insert's transaction ends, so it can only be caught outside that
+     * transaction. The loser then reads the winner's row in a fresh transaction.
+     */
     public ShortUrl findByOriginalUrl(String url) {
-        Optional<ShortUrl> existingShortUrl = shortUrlRepository.findByUrl(url);
-        if (existingShortUrl.isPresent()) {
-            return existingShortUrl.get();
+        try {
+            return transactionTemplate.execute(status ->
+                    shortUrlRepository.findByUrl(url)
+                            .orElseGet(() -> shortUrlRepository.saveAndFlush(new ShortUrl(url))));
+        } catch (DataIntegrityViolationException e) {
+            log.debug("Lost a race creating a short URL; reading the winner's row");
+            return shortUrlRepository.findByUrl(url).orElseThrow(() -> e);
         }
-
-        ShortUrl shortUrl = new ShortUrl(url);
-        return shortUrlRepository.save(shortUrl);
     }
 
     @Cacheable(value = "urls", key = "#id")
@@ -55,7 +67,6 @@ public class ShortUrlService {
     public void increaseCount(Long id) {
         shortUrlRepository.incrementCount(id);
     }
-
 
     @Transactional(readOnly = true)
     public ShortUrl findShortUrlById(Long id) {

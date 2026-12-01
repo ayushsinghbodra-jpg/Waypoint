@@ -2,6 +2,7 @@ package com.ayush.waypoint.controller;
 
 import com.ayush.waypoint.support.AbstractIntegrationTest;
 import com.ayush.waypoint.utils.UrlShortUtil;
+import com.ayush.waypoint.validation.TargetUrlPolicy;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -73,10 +74,10 @@ class ShortUrlFlowIntegrationTest extends AbstractIntegrationTest {
     void redirectSendsTemporaryRedirectToOriginalUrlAndCountsTheClick() throws Exception {
         String code = codeOf(shorten(TARGET));
 
-        mvc.perform(get("/r/" + code))
+        mvc.perform(get("/r/" + code).with(freshClient()))
                 .andExpect(status().isTemporaryRedirect())
                 .andExpect(header().string("Location", TARGET));
-        mvc.perform(get("/r/" + code))
+        mvc.perform(get("/r/" + code).with(freshClient()))
                 .andExpect(status().isTemporaryRedirect());
 
         mvc.perform(get("/api/shorturl/" + code + "/stats").with(freshClient()))
@@ -94,24 +95,21 @@ class ShortUrlFlowIntegrationTest extends AbstractIntegrationTest {
     }
 
     // --- Not-found behaviour -------------------------------------------------
-    // These pin down CURRENT behaviour: an unknown or malformed code answers
-    // with a 302 to /not-found instead of a real 404. Phase 2 fixes that and
-    // flips these assertions.
 
     @Test
-    void redirectForUnknownIdGoesToNotFoundPage() throws Exception {
+    void redirectForUnknownIdIsARealHtml404() throws Exception {
         String unknownCode = urlShortUtil.encode(987_654_321L);
 
-        mvc.perform(get("/r/" + unknownCode))
-                .andExpect(status().isFound())
-                .andExpect(redirectedUrl("/not-found"));
+        mvc.perform(get("/r/" + unknownCode).with(freshClient()))
+                .andExpect(status().isNotFound())
+                .andExpect(view().name("not-found"));
     }
 
     @Test
-    void redirectForMalformedCodeGoesToNotFoundPage() throws Exception {
-        mvc.perform(get("/r/!!!"))
-                .andExpect(status().isFound())
-                .andExpect(redirectedUrl("/not-found"));
+    void redirectForMalformedCodeIsARealHtml404() throws Exception {
+        mvc.perform(get("/r/!!!").with(freshClient()))
+                .andExpect(status().isNotFound())
+                .andExpect(view().name("not-found"));
     }
 
     @Test
@@ -142,5 +140,37 @@ class ShortUrlFlowIntegrationTest extends AbstractIntegrationTest {
         Integer applied = jdbc.queryForObject(
                 "SELECT count(*) FROM flyway_schema_history WHERE success AND version = '1'", Integer.class);
         assertThat(applied).isEqualTo(1);
+    }
+
+    // --- Target URL validation ----------------------------------------------
+
+    private void assertRejected(String url, String expectedMessage) throws Exception {
+        mvc.perform(post("/api/shorturl").with(freshClient())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"url\":\"" + url + "\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.error.message").value(expectedMessage));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM short_url", Long.class)).isZero();
+    }
+
+    @Test
+    void createRejectsNonHttpSchemes() throws Exception {
+        assertRejected("ftp://example.com/file", TargetUrlPolicy.SCHEME);
+        assertRejected("file:///etc/passwd", TargetUrlPolicy.SCHEME);
+    }
+
+    @Test
+    void createRejectsLoopbackAndPrivateAddresses() throws Exception {
+        assertRejected("http://127.0.0.1/admin", TargetUrlPolicy.LOCAL_HOST);
+        assertRejected("http://2130706433/", TargetUrlPolicy.LOCAL_HOST);
+        assertRejected("http://169.254.169.254/latest/meta-data/", TargetUrlPolicy.LOCAL_HOST);
+        assertRejected("http://192.168.0.1/", TargetUrlPolicy.LOCAL_HOST);
+    }
+
+    @Test
+    void createRejectsLinksBackToThisService() throws Exception {
+        // short-server.base-url is http://localhost:8080/ in these tests
+        assertRejected("http://localhost:8080/r/abc", TargetUrlPolicy.OWN_HOST);
     }
 }
