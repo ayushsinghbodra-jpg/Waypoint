@@ -46,6 +46,16 @@ public abstract class AbstractIntegrationTest {
         registry.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
         registry.add("short-server.hash-id-salt", () -> TEST_SALT);
         registry.add("short-server.base-url", () -> "http://localhost:8080/");
+        // Tests flush explicitly, so the background flusher must not race with their assertions.
+        registry.add("short-server.clicks.flush-interval", () -> "PT1H");
+    }
+
+    protected static String redisHost() {
+        return REDIS.getHost();
+    }
+
+    protected static int redisPort() {
+        return REDIS.getMappedPort(6379);
     }
 
     @Autowired

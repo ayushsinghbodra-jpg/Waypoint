@@ -1,0 +1,10 @@
+Load-test environment (captured 2026-12-01T23:17:24+05:30)
+LOCAL MACHINE, NOT PRODUCTION: k6, the app, Postgres and Redis all share this one host.
+
+CPU: 12th Gen Intel(R) Core(TM) i5-12450HX (12 threads)
+RAM: 15 GB
+OS: Linux 7.3.4-200.fc44.x86_64
+Docker: 29.10.0
+k6: grafana/k6:latest (k6 v2.4.0 (commit/dd9395906d, go1.27.3, linux/amd64))
+Other containers running on this host during the test: 6
+Java: eclipse-temurin:25 (container), app limits: none (dev compose)

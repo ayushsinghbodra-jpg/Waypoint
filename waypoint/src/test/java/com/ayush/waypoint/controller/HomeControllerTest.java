@@ -1,5 +1,6 @@
 package com.ayush.waypoint.controller;
 
+import com.ayush.waypoint.service.ClickCounter;
 import com.ayush.waypoint.service.ShortUrlService;
 import com.ayush.waypoint.service.ShortUrlService.Resolution;
 import com.ayush.waypoint.service.ShortUrlService.Status;
@@ -30,12 +31,14 @@ class HomeControllerTest {
 
     @Mock
     private ShortUrlService service;
+    @Mock
+    private ClickCounter clickCounter;
 
     private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
     private final MockHttpServletResponse response = new MockHttpServletResponse();
 
     private HomeController controller() {
-        return new HomeController(service, registry);
+        return new HomeController(service, clickCounter, registry);
     }
 
     @Test
@@ -44,9 +47,9 @@ class HomeControllerTest {
 
         ModelAndView result = controller().redirect("abc", response);
 
-        InOrder order = inOrder(service);
+        InOrder order = inOrder(service, clickCounter);
         order.verify(service).resolve("abc");
-        order.verify(service).increaseCount(ID);
+        order.verify(clickCounter).record(ID);
 
         MockHttpServletResponse rendered = new MockHttpServletResponse();
         ((RedirectView) result.getView()).render(Map.of(), new MockHttpServletRequest(), rendered);
@@ -64,7 +67,7 @@ class HomeControllerTest {
 
         assertThat(result.getStatus()).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(result.getViewName()).isEqualTo("not-found");
-        verify(service, never()).increaseCount(anyLong());
+        verify(clickCounter, never()).record(anyLong());
     }
 
     @Test
@@ -75,7 +78,7 @@ class HomeControllerTest {
 
         assertThat(result.getStatus()).isEqualTo(HttpStatus.GONE);
         assertThat(result.getViewName()).isEqualTo("gone");
-        verify(service, never()).increaseCount(anyLong());
+        verify(clickCounter, never()).record(anyLong());
         assertThat(registry.find("waypoint.redirect").tag("outcome", "gone").timer().count()).isEqualTo(1);
     }
 
@@ -85,7 +88,7 @@ class HomeControllerTest {
 
         assertThatThrownBy(() -> controller().redirect("abc", response))
                 .isInstanceOf(DataAccessResourceFailureException.class);
-        verify(service, never()).increaseCount(anyLong());
+        verify(clickCounter, never()).record(anyLong());
         assertThat(registry.find("waypoint.redirect").tag("outcome", "error").timer().count()).isEqualTo(1);
     }
 }

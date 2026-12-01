@@ -12,6 +12,7 @@ public class ConfigProperty {
     private String hashIdSalt;
     private final RateLimit rateLimit = new RateLimit();
     private final Cache cache = new Cache();
+    private final Clicks clicks = new Clicks();
 
     public String getHashIdSalt() {
         return hashIdSalt;
@@ -34,6 +35,27 @@ public class ConfigProperty {
         return baseUrl + "r/" + code;
     }
 
+    public Clicks getClicks() {
+        return clicks;
+    }
+
+    /** How redirect clicks are counted. */
+    public static class Clicks {
+        /**
+         * true: buffer clicks in Redis and flush them to Postgres in batches (redirects never wait on a
+         * database write). false: one synchronous UPDATE per redirect (the original behaviour).
+         */
+        private boolean buffered = true;
+
+        public boolean isBuffered() {
+            return buffered;
+        }
+
+        public void setBuffered(boolean buffered) {
+            this.buffered = buffered;
+        }
+    }
+
     public Cache getCache() {
         return cache;
     }
@@ -42,12 +64,23 @@ public class ConfigProperty {
         /** Upper bound for how long a resolved link stays in Redis (it never outlives the link's own expiry). */
         private Duration ttl = Duration.ofHours(24);
 
+        /** How long "this code does not exist" is remembered, so repeated misses stop reaching the database. */
+        private Duration negativeTtl = Duration.ofSeconds(60);
+
         public Duration getTtl() {
             return ttl;
         }
 
         public void setTtl(Duration ttl) {
             this.ttl = ttl;
+        }
+
+        public Duration getNegativeTtl() {
+            return negativeTtl;
+        }
+
+        public void setNegativeTtl(Duration negativeTtl) {
+            this.negativeTtl = negativeTtl;
         }
     }
 
@@ -59,6 +92,17 @@ public class ConfigProperty {
     public static class RateLimit {
         private final Limit api = new Limit(10, Duration.ofMinutes(1));
         private final Limit redirect = new Limit(120, Duration.ofMinutes(1));
+
+        /** Share the counters through Redis so limits hold across replicas (falls back to local if Redis is down). */
+        private boolean distributed = true;
+
+        public boolean isDistributed() {
+            return distributed;
+        }
+
+        public void setDistributed(boolean distributed) {
+            this.distributed = distributed;
+        }
 
         public Limit getApi() {
             return api;

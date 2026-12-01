@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * Redis cache of resolved links, keyed by code. A cached entry never outlives
@@ -32,8 +33,31 @@ public class LinkCache {
     public record Cached(long id, String url, Instant expiresAt) {
     }
 
+    /** Result of a cache lookup: a cached link, a remembered "does not exist", or nothing known. */
+    public record Lookup(Kind kind, Cached cached) {
+        public enum Kind { HIT, KNOWN_MISSING, MISS }
+
+        public static Lookup hit(Cached cached) {
+            return new Lookup(Kind.HIT, cached);
+        }
+
+        public static Lookup knownMissing() {
+            return new Lookup(Kind.KNOWN_MISSING, null);
+        }
+
+        public static Lookup miss() {
+            return new Lookup(Kind.MISS, null);
+        }
+    }
+
+    private static final String MISSING = "-";
+    /** Entries get +/-10% on their TTL so a batch of links cached together does not expire together. */
+    private static final double JITTER = 0.10;
+
     private final StringRedisTemplate redis;
     private final Duration baseTtl;
+    private final Duration negativeTtl;
+    private final Counter negativeHits;
     private final Counter hits;
     private final Counter misses;
     private final Counter errors;
@@ -41,6 +65,9 @@ public class LinkCache {
     public LinkCache(StringRedisTemplate redis, ConfigProperty config, MeterRegistry registry) {
         this.redis = redis;
         this.baseTtl = config.getCache().getTtl();
+        this.negativeTtl = config.getCache().getNegativeTtl();
+        this.negativeHits = Counter.builder("waypoint.cache.lookups").tag("result", "negative_hit")
+                .description("Redirect target lookups by cache result").register(registry);
         this.hits = Counter.builder("waypoint.cache.lookups").tag("result", "hit")
                 .description("Redirect target lookups by cache result").register(registry);
         this.misses = Counter.builder("waypoint.cache.lookups").tag("result", "miss")
@@ -50,21 +77,25 @@ public class LinkCache {
                 .register(registry);
     }
 
-    public Optional<Cached> get(String code) {
+    public Lookup lookup(String code) {
         try {
             String value = redis.opsForValue().get(PREFIX + code);
             if (value == null) {
                 misses.increment();
-                return Optional.empty();
+                return Lookup.miss();
+            }
+            if (MISSING.equals(value)) {
+                negativeHits.increment();
+                return Lookup.knownMissing();
             }
             Optional<Cached> parsed = parse(value);
             (parsed.isPresent() ? hits : misses).increment();
-            return parsed;
+            return parsed.map(Lookup::hit).orElseGet(Lookup::miss);
         } catch (DataAccessException e) {
             errors.increment();
             misses.increment();
             log.warn("Link cache unavailable, falling back to the database: {}", e.getMessage());
-            return Optional.empty();
+            return Lookup.miss();
         }
     }
 
@@ -72,13 +103,22 @@ public class LinkCache {
         if (link.isOneTime()) {
             return;
         }
-        Duration ttl = ttlFor(baseTtl, link.getExpiresAt(), Instant.now());
+        Duration ttl = ttlFor(baseTtl, link.getExpiresAt(), Instant.now(), jitterFactor());
         if (ttl.isZero() || ttl.isNegative()) {
             return;
         }
         long expires = link.getExpiresAt() == null ? 0L : link.getExpiresAt().toEpochMilli();
+        write(code, link.getId() + "|" + expires + "|" + link.getUrl(), ttl);
+    }
+
+    /** Remembers that this code does not exist. Creating a link with the code evicts the marker. */
+    public void putMissing(String code) {
+        write(code, MISSING, withJitter(negativeTtl, jitterFactor()));
+    }
+
+    private void write(String code, String value, Duration ttl) {
         try {
-            redis.opsForValue().set(PREFIX + code, link.getId() + "|" + expires + "|" + link.getUrl(), ttl);
+            redis.opsForValue().set(PREFIX + code, value, ttl);
         } catch (DataAccessException e) {
             errors.increment();
             log.warn("Could not write to the link cache: {}", e.getMessage());
@@ -94,13 +134,25 @@ public class LinkCache {
         }
     }
 
-    /** How long an entry may live: the base TTL, capped by the time left until the link expires. */
-    static Duration ttlFor(Duration base, Instant expiresAt, Instant now) {
+    private static double jitterFactor() {
+        return 1.0 - JITTER + ThreadLocalRandom.current().nextDouble() * 2 * JITTER;
+    }
+
+    static Duration withJitter(Duration base, double factor) {
+        return Duration.ofMillis(Math.max(1, Math.round(base.toMillis() * factor)));
+    }
+
+    /**
+     * How long an entry may live: the base TTL (with jitter), but never past the moment the
+     * link itself expires. Negative or zero means "do not cache".
+     */
+    static Duration ttlFor(Duration base, Instant expiresAt, Instant now, double jitterFactor) {
+        Duration jittered = withJitter(base, jitterFactor);
         if (expiresAt == null) {
-            return base;
+            return jittered;
         }
         Duration untilExpiry = Duration.between(now, expiresAt);
-        return untilExpiry.compareTo(base) < 0 ? untilExpiry : base;
+        return untilExpiry.compareTo(jittered) < 0 ? untilExpiry : jittered;
     }
 
     private static Optional<Cached> parse(String value) {

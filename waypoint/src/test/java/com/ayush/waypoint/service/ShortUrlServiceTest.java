@@ -115,7 +115,7 @@ class ShortUrlServiceTest {
 
     @Test
     void aCacheHitIsServedWithoutTheDatabase() {
-        when(cache.get("abc")).thenReturn(Optional.of(new LinkCache.Cached(7, URL, null)));
+        when(cache.lookup("abc")).thenReturn(LinkCache.Lookup.hit(new LinkCache.Cached(7, URL, null)));
 
         Resolution r = service().resolve("abc");
 
@@ -128,7 +128,7 @@ class ShortUrlServiceTest {
     @Test
     void aCachedLinkThatHasExpiredIsGoneAndEvicted() {
         Instant past = Instant.now().minus(1, ChronoUnit.MINUTES);
-        when(cache.get("abc")).thenReturn(Optional.of(new LinkCache.Cached(7, URL, past)));
+        when(cache.lookup("abc")).thenReturn(LinkCache.Lookup.hit(new LinkCache.Cached(7, URL, past)));
 
         assertThat(service().resolve("abc").status()).isEqualTo(Status.GONE);
         verify(cache).evict("abc");
@@ -136,16 +136,25 @@ class ShortUrlServiceTest {
 
     @Test
     void anUnknownCodeIsNotFound() {
-        when(cache.get("nope")).thenReturn(Optional.empty());
+        when(cache.lookup("nope")).thenReturn(LinkCache.Lookup.miss());
         when(repository.findByCode("nope")).thenReturn(Optional.empty());
 
         assertThat(service().resolve("nope").status()).isEqualTo(Status.NOT_FOUND);
+        verify(cache).putMissing("nope"); // remembered so repeated misses stop reaching the database
+    }
+
+    @Test
+    void aRememberedMissIsAnsweredWithoutTheDatabase() {
+        when(cache.lookup("nope")).thenReturn(LinkCache.Lookup.knownMissing());
+
+        assertThat(service().resolve("nope").status()).isEqualTo(Status.NOT_FOUND);
+        verifyNoInteractions(repository);
     }
 
     @Test
     void aDatabaseHitIsCachedAndServed() {
         ShortUrl found = link(7, "abc", null, false, null);
-        when(cache.get("abc")).thenReturn(Optional.empty());
+        when(cache.lookup("abc")).thenReturn(LinkCache.Lookup.miss());
         when(repository.findByCode("abc")).thenReturn(Optional.of(found));
 
         Resolution r = service().resolve("abc");
@@ -157,7 +166,7 @@ class ShortUrlServiceTest {
     @Test
     void anExpiredLinkIsGoneAndNotCached() {
         ShortUrl expired = link(7, "abc", Instant.now().minus(1, ChronoUnit.SECONDS), false, null);
-        when(cache.get("abc")).thenReturn(Optional.empty());
+        when(cache.lookup("abc")).thenReturn(LinkCache.Lookup.miss());
         when(repository.findByCode("abc")).thenReturn(Optional.of(expired));
 
         assertThat(service().resolve("abc").status()).isEqualTo(Status.GONE);
@@ -168,7 +177,7 @@ class ShortUrlServiceTest {
     void aUsedUpOneTimeLinkIsGone() {
         ShortUrl used = link(7, "abc", null, true, null);
         ReflectionTestUtils.setField(used, "consumedAt", Instant.now());
-        when(cache.get("abc")).thenReturn(Optional.empty());
+        when(cache.lookup("abc")).thenReturn(LinkCache.Lookup.miss());
         when(repository.findByCode("abc")).thenReturn(Optional.of(used));
 
         assertThat(service().resolve("abc").status()).isEqualTo(Status.GONE);
@@ -178,7 +187,7 @@ class ShortUrlServiceTest {
     @Test
     void theFirstVisitToAOneTimeLinkClaimsItAndIsNeverCached() {
         ShortUrl once = link(7, "abc", null, true, null);
-        when(cache.get("abc")).thenReturn(Optional.empty());
+        when(cache.lookup("abc")).thenReturn(LinkCache.Lookup.miss());
         when(repository.findByCode("abc")).thenReturn(Optional.of(once));
         when(repository.consume(eq(7L), any())).thenReturn(1);
 
@@ -189,7 +198,7 @@ class ShortUrlServiceTest {
     @Test
     void aLostRaceForAOneTimeLinkIsGone() {
         ShortUrl once = link(7, "abc", null, true, null);
-        when(cache.get("abc")).thenReturn(Optional.empty());
+        when(cache.lookup("abc")).thenReturn(LinkCache.Lookup.miss());
         when(repository.findByCode("abc")).thenReturn(Optional.of(once));
         when(repository.consume(eq(7L), any())).thenReturn(0);
 

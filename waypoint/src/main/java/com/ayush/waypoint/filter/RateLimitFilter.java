@@ -3,7 +3,9 @@ package com.ayush.waypoint.filter;
 import com.ayush.waypoint.utils.ApiUtils;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.bucket4j.Bandwidth;
+import com.ayush.waypoint.service.DistributedBuckets;
 import io.github.bucket4j.Bucket;
+import io.github.bucket4j.BucketConfiguration;
 import io.github.bucket4j.ConsumptionProbe;
 import io.github.bucket4j.Refill;
 import io.micrometer.core.instrument.Counter;
@@ -44,6 +46,10 @@ public class RateLimitFilter extends HttpFilter {
     private final int capacity;
     private final Duration window;
     private final Counter rejected;
+    private final Counter backendErrors;
+    private final String name;
+    private final BucketConfiguration configuration;
+    private final DistributedBuckets distributed;
 
     // Map holds our own wrapper (BucketEntry), NOT a raw Bucket — BucketEntry
     // does not implement the Bucket interface, it just carries one plus a
@@ -57,11 +63,27 @@ public class RateLimitFilter extends HttpFilter {
     }
 
     public RateLimitFilter(String name, int capacity, Duration window, MeterRegistry registry) {
+        this(name, capacity, window, registry, null);
+    }
+
+    /**
+     * @param distributed Redis-backed buckets shared by all replicas, or null for purely local limits.
+     *                    Local buckets are always kept as the fallback if Redis is unavailable.
+     */
+    public RateLimitFilter(String name, int capacity, Duration window, MeterRegistry registry,
+                           DistributedBuckets distributed) {
         if (capacity < 1 || window.isZero() || window.isNegative()) {
             throw new IllegalArgumentException("capacity and window must be positive");
         }
         this.capacity = capacity;
         this.window = window;
+        this.name = name;
+        this.distributed = distributed;
+        this.configuration = BucketConfiguration.builder()
+                .addLimit(Bandwidth.classic(capacity, Refill.greedy(capacity, window))).build();
+        this.backendErrors = Counter.builder("waypoint.ratelimit.backend.errors")
+                .description("Redis failures in the distributed rate limiter (the local limiter is used instead)")
+                .tag("limiter", name).register(registry);
         this.rejected = Counter.builder("waypoint.ratelimit.rejected")
                 .description("Requests rejected with 429 by the rate limiter")
                 .tag("limiter", name)
@@ -74,10 +96,7 @@ public class RateLimitFilter extends HttpFilter {
 
         maybeSweepStaleBuckets();
 
-        BucketEntry entry = buckets.computeIfAbsent(request.getRemoteAddr(), k -> new BucketEntry(newBucket()));
-        entry.touch();
-
-        ConsumptionProbe probe = entry.bucket.tryConsumeAndReturnRemaining(1);
+        ConsumptionProbe probe = consume(request.getRemoteAddr());
         if (probe.isConsumed()) {
             chain.doFilter(request, response);
             return;
@@ -86,6 +105,23 @@ public class RateLimitFilter extends HttpFilter {
         rejected.increment();
         long retryAfterSeconds = Math.max(1, TimeUnit.NANOSECONDS.toSeconds(probe.getNanosToWaitForRefill()) + 1);
         writeRateLimitResponse(response, retryAfterSeconds);
+    }
+
+    private ConsumptionProbe consume(String client) {
+        if (distributed != null) {
+            Bucket remote = distributed.bucket("rl:" + name + ":" + client, configuration).orElse(null);
+            if (remote != null) {
+                try {
+                    return remote.tryConsumeAndReturnRemaining(1);
+                } catch (RuntimeException e) {
+                    backendErrors.increment();
+                    distributed.reportFailure(e);
+                }
+            }
+        }
+        BucketEntry entry = buckets.computeIfAbsent(client, k -> new BucketEntry(newBucket()));
+        entry.touch();
+        return entry.bucket.tryConsumeAndReturnRemaining(1);
     }
 
     private Bucket newBucket() {

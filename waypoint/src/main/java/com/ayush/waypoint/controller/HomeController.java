@@ -1,5 +1,6 @@
 package com.ayush.waypoint.controller;
 
+import com.ayush.waypoint.service.ClickCounter;
 import com.ayush.waypoint.service.ShortUrlService;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
@@ -17,10 +18,12 @@ import org.springframework.web.servlet.view.RedirectView;
 public class HomeController {
     private static final Logger log = LoggerFactory.getLogger(HomeController.class);
     private final ShortUrlService shortUrlService;
+    private final ClickCounter clickCounter;
     private final MeterRegistry registry;
 
-    public HomeController(ShortUrlService shortUrlService, MeterRegistry registry) {
+    public HomeController(ShortUrlService shortUrlService, ClickCounter clickCounter, MeterRegistry registry) {
         this.shortUrlService = shortUrlService;
+        this.clickCounter = clickCounter;
         this.registry = registry;
     }
 
@@ -51,7 +54,7 @@ public class HomeController {
                 }
                 default -> {
                     // Only count clicks that resolve to a real link.
-                    shortUrlService.increaseCount(resolution.id());
+                    clickCounter.record(resolution.id());
                     RedirectView redirectView = new RedirectView(resolution.url());
                     redirectView.setStatusCode(HttpStatus.TEMPORARY_REDIRECT);
                     outcome = "found";

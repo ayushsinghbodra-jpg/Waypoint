@@ -11,11 +11,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
-import java.util.Optional;
 import java.util.regex.Pattern;
 
 @Service
@@ -92,9 +90,12 @@ public class ShortUrlService {
         }
         Instant now = Instant.now();
 
-        Optional<LinkCache.Cached> cached = cache.get(code);
-        if (cached.isPresent()) {
-            LinkCache.Cached hit = cached.get();
+        LinkCache.Lookup lookup = cache.lookup(code);
+        if (lookup.kind() == LinkCache.Lookup.Kind.KNOWN_MISSING) {
+            return Resolution.NOT_FOUND;
+        }
+        if (lookup.kind() == LinkCache.Lookup.Kind.HIT) {
+            LinkCache.Cached hit = lookup.cached();
             if (hit.expiresAt() != null && !hit.expiresAt().isAfter(now)) {
                 cache.evict(code);
                 return Resolution.GONE;
@@ -104,6 +105,7 @@ public class ShortUrlService {
 
         ShortUrl link = repository.findByCode(code).orElse(null);
         if (link == null) {
+            cache.putMissing(code);
             return Resolution.NOT_FOUND;
         }
         if (link.isConsumed() || link.isExpired(now)) {
@@ -134,10 +136,5 @@ public class ShortUrlService {
         }
         transactions.executeWithoutResult(status -> repository.deleteById(link.getId()));
         cache.evict(code);
-    }
-
-    @Transactional
-    public void increaseCount(Long id) {
-        repository.incrementCount(id);
     }
 }

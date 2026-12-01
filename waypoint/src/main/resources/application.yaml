@@ -19,7 +19,18 @@ short-server:
   base-url: ${BASE_URL:http://localhost:8080/}
   hash-id-salt : ${HASH_ID_SALT}
 
+  clicks:
+    # Count clicks in Redis and flush them to Postgres in batches. false = one UPDATE per redirect.
+    buffered: ${CLICKS_BUFFERED:true}
+    flush-interval: ${CLICKS_FLUSH_INTERVAL:PT5S}
+
+  cache:
+    ttl: ${CACHE_TTL:24h}
+    negative-ttl: ${CACHE_NEGATIVE_TTL:60s}
+
   rate-limit:
+    # Keep rate-limit counters in Redis so limits hold across replicas (falls back to local if Redis is down).
+    distributed: ${RATE_LIMIT_DISTRIBUTED:true}
     api:
       capacity: ${API_RATE_LIMIT_CAPACITY:10}
       window: ${API_RATE_LIMIT_WINDOW:1m}

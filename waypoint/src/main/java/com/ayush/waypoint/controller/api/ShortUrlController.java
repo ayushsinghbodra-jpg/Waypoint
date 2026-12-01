@@ -5,6 +5,7 @@ import com.ayush.waypoint.data.ShortUrlDto;
 import com.ayush.waypoint.domain.Owner;
 import com.ayush.waypoint.domain.ShortUrl;
 import com.ayush.waypoint.exception.UnauthorizedException;
+import com.ayush.waypoint.service.ClickCounter;
 import com.ayush.waypoint.service.OwnerService;
 import com.ayush.waypoint.service.QrCodeService;
 import com.ayush.waypoint.service.ShortUrlService;
@@ -33,14 +34,16 @@ public class ShortUrlController {
     private final ShortUrlService shortUrlService;
     private final OwnerService ownerService;
     private final QrCodeService qrCodeService;
+    private final ClickCounter clickCounter;
     private final Counter shortenRequests;
 
     public ShortUrlController(ConfigProperty config, ShortUrlService shortUrlService, OwnerService ownerService,
-                              QrCodeService qrCodeService, MeterRegistry registry) {
+                              QrCodeService qrCodeService, ClickCounter clickCounter, MeterRegistry registry) {
         this.config = config;
         this.shortUrlService = shortUrlService;
         this.ownerService = ownerService;
         this.qrCodeService = qrCodeService;
+        this.clickCounter = clickCounter;
         this.shortenRequests = Counter.builder("waypoint.shorten.requests")
                 .description("Accepted requests to create a short URL").register(registry);
     }
@@ -63,12 +66,13 @@ public class ShortUrlController {
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiUtils.success(body));
     }
 
-    @Operation(summary = "Click statistics for a short URL")
+    @Operation(summary = "Click statistics for a short URL",
+            description = "Includes clicks still waiting in the Redis buffer, so the count is current.")
     @GetMapping("/{code}/stats")
     public ApiUtils.ApiResult<ShortUrlDto.StatsRes> getStats(@PathVariable String code) {
         ShortUrl link = shortUrlService.getByCode(code);
         return ApiUtils.success(new ShortUrlDto.StatsRes(
-                link.getCount(), link.getExpiresAt(), link.isOneTime(), link.isConsumed()));
+                link.getCount() + clickCounter.pending(link.getId()), link.getExpiresAt(), link.isOneTime(), link.isConsumed()));
     }
 
     @Operation(summary = "QR code (PNG) that points at the short URL")
