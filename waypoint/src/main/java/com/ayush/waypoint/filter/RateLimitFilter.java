@@ -6,6 +6,9 @@ import io.github.bucket4j.Bandwidth;
 import io.github.bucket4j.Bucket;
 import io.github.bucket4j.ConsumptionProbe;
 import io.github.bucket4j.Refill;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpFilter;
@@ -40,6 +43,7 @@ public class RateLimitFilter extends HttpFilter {
 
     private final int capacity;
     private final Duration window;
+    private final Counter rejected;
 
     // Map holds our own wrapper (BucketEntry), NOT a raw Bucket — BucketEntry
     // does not implement the Bucket interface, it just carries one plus a
@@ -49,11 +53,19 @@ public class RateLimitFilter extends HttpFilter {
     private final AtomicLong lastSweepTime = new AtomicLong(System.currentTimeMillis());
 
     public RateLimitFilter(int capacity, Duration window) {
+        this("unnamed", capacity, window, new SimpleMeterRegistry());
+    }
+
+    public RateLimitFilter(String name, int capacity, Duration window, MeterRegistry registry) {
         if (capacity < 1 || window.isZero() || window.isNegative()) {
             throw new IllegalArgumentException("capacity and window must be positive");
         }
         this.capacity = capacity;
         this.window = window;
+        this.rejected = Counter.builder("waypoint.ratelimit.rejected")
+                .description("Requests rejected with 429 by the rate limiter")
+                .tag("limiter", name)
+                .register(registry);
     }
 
     @Override
@@ -71,6 +83,7 @@ public class RateLimitFilter extends HttpFilter {
             return;
         }
 
+        rejected.increment();
         long retryAfterSeconds = Math.max(1, TimeUnit.NANOSECONDS.toSeconds(probe.getNanosToWaitForRefill()) + 1);
         writeRateLimitResponse(response, retryAfterSeconds);
     }

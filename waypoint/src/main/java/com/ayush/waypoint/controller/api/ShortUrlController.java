@@ -16,6 +16,8 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.validation.Valid;
 
 @RestController
@@ -25,8 +27,12 @@ public class ShortUrlController {
     private final UrlShortUtil urlShortUtil;
     private final ConfigProperty configProperty;
     private final ShortUrlService shortUrlService;
+    private final Counter shortenRequests;
 
-    public ShortUrlController(ConfigProperty configProperty, ShortUrlService shortUrlService, UrlShortUtil urlShortUtil) {
+    public ShortUrlController(ConfigProperty configProperty, ShortUrlService shortUrlService, UrlShortUtil urlShortUtil,
+                              MeterRegistry registry) {
+        this.shortenRequests = Counter.builder("waypoint.shorten.requests")
+                .description("Accepted requests to create a short URL").register(registry);
         this.configProperty = configProperty;
         this.shortUrlService = shortUrlService;
         this.urlShortUtil = urlShortUtil;
@@ -37,6 +43,7 @@ public class ShortUrlController {
         log.debug("req : {}", req);
 
         ShortUrl shortUrl = shortUrlService.findByOriginalUrl(req.getUrl());
+        shortenRequests.increment();
         String encodedUrl = configProperty.getBaseUrl() + "r/"+urlShortUtil.encode(shortUrl.getId());
         return ApiUtils.success(new ShortUrlDto.Res(encodedUrl));
     }

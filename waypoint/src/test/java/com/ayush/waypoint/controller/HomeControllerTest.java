@@ -3,6 +3,7 @@ package com.ayush.waypoint.controller;
 import com.ayush.waypoint.exception.NotFoundException;
 import com.ayush.waypoint.service.ShortUrlService;
 import com.ayush.waypoint.utils.UrlShortUtil;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
@@ -34,7 +35,7 @@ class HomeControllerTest {
     private final MockHttpServletResponse response = new MockHttpServletResponse();
 
     private HomeController controller() {
-        return new HomeController(service, util);
+        return new HomeController(service, util, new SimpleMeterRegistry());
     }
 
     @Test

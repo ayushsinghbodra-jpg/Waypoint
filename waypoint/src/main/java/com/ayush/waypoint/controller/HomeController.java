@@ -3,6 +3,8 @@ package com.ayush.waypoint.controller;
 import com.ayush.waypoint.exception.NotFoundException;
 import com.ayush.waypoint.service.ShortUrlService;
 import com.ayush.waypoint.utils.UrlShortUtil;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -18,10 +20,12 @@ public class HomeController {
     private static final Logger log = LoggerFactory.getLogger(HomeController.class);
     private final ShortUrlService shortUrlService;
     private final UrlShortUtil urlShortUtil;
+    private final MeterRegistry registry;
 
-    public HomeController(ShortUrlService shortUrlService, UrlShortUtil urlShortUtil) {
+    public HomeController(ShortUrlService shortUrlService, UrlShortUtil urlShortUtil, MeterRegistry registry) {
         this.shortUrlService = shortUrlService;
         this.urlShortUtil = urlShortUtil;
+        this.registry = registry;
     }
 
     /**
@@ -31,26 +35,38 @@ public class HomeController {
      */
     @GetMapping("/r/{path}")
     public ModelAndView redirect(@PathVariable String path, HttpServletResponse response) {
-        response.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
-        response.setHeader("Pragma", "no-cache");
-        response.setHeader("Expires", "0");
-
-        Long id;
-        String targetUrl;
+        Timer.Sample sample = Timer.start(registry);
+        String outcome = "error";
         try {
-            id = urlShortUtil.decode(path);
-            targetUrl = shortUrlService.findById(id);
-        } catch (NotFoundException | IllegalArgumentException e) {
-            log.warn("Short URL not found for path: {}", path);
-            return new ModelAndView("not-found", HttpStatus.NOT_FOUND);
+            response.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+            response.setHeader("Pragma", "no-cache");
+            response.setHeader("Expires", "0");
+
+            Long id;
+            String targetUrl;
+            try {
+                id = urlShortUtil.decode(path);
+                targetUrl = shortUrlService.findById(id);
+            } catch (NotFoundException | IllegalArgumentException e) {
+                log.warn("Short URL not found for path: {}", path);
+                outcome = "not_found";
+                return new ModelAndView("not-found", HttpStatus.NOT_FOUND);
+            }
+
+            // Only count clicks that resolve to a real link.
+            shortUrlService.increaseCount(id);
+
+            RedirectView redirectView = new RedirectView(targetUrl);
+            redirectView.setStatusCode(HttpStatus.TEMPORARY_REDIRECT);
+            outcome = "found";
+            return new ModelAndView(redirectView);
+        } finally {
+            sample.stop(Timer.builder("waypoint.redirect")
+                    .description("Time to resolve a short code and answer the redirect")
+                    .tag("outcome", outcome)
+                    .publishPercentileHistogram()
+                    .register(registry));
         }
-
-        // Only count clicks that resolve to a real link.
-        shortUrlService.increaseCount(id);
-
-        RedirectView redirectView = new RedirectView(targetUrl);
-        redirectView.setStatusCode(HttpStatus.TEMPORARY_REDIRECT);
-        return new ModelAndView(redirectView);
     }
 
     @GetMapping("/not-found")

@@ -38,3 +38,30 @@ server:
   tomcat:
     remoteip:
       internal-proxies: ${TRUSTED_PROXIES:127\.0\.0\.1|0:0:0:0:0:0:0:1|::1}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        # Ready = able to serve traffic. Redis is deliberately not required: lookups
+        # fall back to the database if it is unavailable.
+        readiness:
+          include: readinessState,db
+  metrics:
+    tags:
+      application: waypoint
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+
+logging:
+  pattern:
+    # Plain-text logs carry the request id too. For JSON logs set
+    # LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs (the request id is then a field).
+    correlation: "[%X{requestId:-}] "
