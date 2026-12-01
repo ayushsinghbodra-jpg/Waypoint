@@ -231,4 +231,10 @@ class LinkFeaturesIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.paths['/api/shorturl/{code}/qr.png']").exists())
                 .andExpect(jsonPath("$.paths['/api/owners']").exists());
     }
+
+    @Test
+    void swaggerUiIsServed() throws Exception {
+        mvc.perform(get("/swagger-ui.html")).andExpect(status().is3xxRedirection());
+        mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk());
+    }
 }

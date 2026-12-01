@@ -1,0 +1,10 @@
+# Keep the build context small and keep secrets out of it.
+.env
+.env.*
+.git
+.gradle
+build
+loadtest
+infra
+docs
+*.md

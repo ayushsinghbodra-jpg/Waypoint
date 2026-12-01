@@ -1,0 +1,185 @@
+# Production-style stack: Caddy (public) -> app -> Postgres + Redis, with Prometheus and Grafana on localhost only.
+#
+#   ./infra/docker/generate-secrets.sh
+#   BASE_URL=https://short.example.com/ SITE_ADDRESS=short.example.com \
+#     docker compose -f infra/docker/docker-compose.prod.yml up -d --build
+#
+# Nothing but Caddy listens on a public interface. No secret is baked into an image or passed as an
+# environment variable: passwords come from files under /run/secrets.
+name: waypoint-prod
+
+x-limits: &small
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  app:
+    <<: *small
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    image: waypoint:${WAYPOINT_VERSION:-local}
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/waypoint
+      DB_USERNAME: waypoint
+      REDIS_HOST: redis
+      BASE_URL: ${BASE_URL:?set BASE_URL to the public address, e.g. https://short.example.com/}
+      # Believe X-Forwarded-For only when it comes from Caddy (fixed address below), never from anyone else.
+      FORWARD_HEADERS_STRATEGY: native
+      TRUSTED_PROXIES: 172\.28\.0\.2
+      # One JSON object per log line, with the request id as a field.
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
+      # Secrets arrive as files named after the Spring properties they set.
+      SPRING_CONFIG_IMPORT: optional:configtree:/run/secrets/
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError
+    secrets:
+      - spring.datasource.password
+      - short-server.hash-id-salt
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    # The image's own HEALTHCHECK (readiness probe) applies; nothing to repeat here.
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 768M
+    networks:
+      backend:
+
+  postgres:
+    <<: *small
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: waypoint
+      POSTGRES_USER: waypoint
+      POSTGRES_PASSWORD_FILE: /run/secrets/spring.datasource.password
+    secrets:
+      - spring.datasource.password
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U waypoint -d waypoint"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+    networks:
+      backend:
+
+  redis:
+    <<: *small
+    image: redis:7-alpine
+    # volatile-lru: under memory pressure only keys that have a TTL (link cache, rate-limit buckets)
+    # may be evicted; the click buffer has no TTL and is never evicted. AOF keeps the buffer across restarts.
+    command: ["redis-server", "--maxmemory", "128mb", "--maxmemory-policy", "volatile-lru",
+              "--appendonly", "yes", "--appendfsync", "everysec"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 192M
+    networks:
+      backend:
+
+  caddy:
+    <<: *small
+    image: caddy:2-alpine
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      app:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128M
+    networks:
+      backend:
+        ipv4_address: 172.28.0.2
+
+  prometheus:
+    <<: *small
+    image: prom/prometheus:v3.5.0
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=15d"]
+    volumes:
+      - ../prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    depends_on:
+      - app
+    networks:
+      backend:
+
+  grafana:
+    <<: *small
+    image: grafana/grafana:12.2.0
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana-admin-password
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    secrets:
+      - grafana-admin-password
+    volumes:
+      - ../grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    depends_on:
+      - prometheus
+    networks:
+      backend:
+
+networks:
+  backend:
+    ipam:
+      config:
+        # Dynamic addresses are handed out from the upper half only, which keeps 172.28.0.2
+        # free for Caddy: the app trusts forwarded headers from that one address (TRUSTED_PROXIES).
+        - subnet: 172.28.0.0/24
+          ip_range: 172.28.0.128/25
+
+secrets:
+  spring.datasource.password:
+    file: ./secrets/spring.datasource.password
+  short-server.hash-id-salt:
+    file: ./secrets/short-server.hash-id-salt
+  grafana-admin-password:
+    file: ./secrets/grafana-admin-password
+
+volumes:
+  postgres-data:
+  redis-data:
+  caddy-data:
+  caddy-config:
+  prometheus-data:
+  grafana-data:

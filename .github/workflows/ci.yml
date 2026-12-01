@@ -42,3 +42,46 @@ jobs:
             waypoint/build/reports/tests/
             waypoint/build/test-results/
           if-no-files-found: ignore
+
+  # Proves the container image builds and the production compose stack actually comes up healthy.
+  # Nothing is pushed anywhere.
+  docker:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: waypoint
+    env:
+      BASE_URL: http://localhost:8080/
+      HTTP_PORT: "8080"
+      HASH_ID_SALT: ci-only-salt
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate compose files
+        run: |
+          docker compose -f docker-compose.yml config -q
+          ./infra/docker/generate-secrets.sh
+          docker compose -f infra/docker/docker-compose.prod.yml config -q
+
+      - name: Build the image (not pushed)
+        run: docker compose -f infra/docker/docker-compose.prod.yml build app
+
+      - name: Start the production stack and wait until it is healthy
+        run: docker compose -f infra/docker/docker-compose.prod.yml up -d --wait --wait-timeout 240
+
+      - name: Smoke test through the reverse proxy
+        run: |
+          set -e
+          code=$(curl -fsS -X POST http://localhost:8080/api/shorturl \
+            -H 'Content-Type: application/json' -d '{"url":"https://example.com/ci"}' | python3 -c 'import sys,json; print(json.load(sys.stdin)["response"]["code"])')
+          test "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:8080/r/$code")" = 307
+          # operational endpoints must not be reachable through the public proxy
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/actuator/health)" = 404
+
+      - name: Container logs (on failure)
+        if: failure()
+        run: docker compose -f infra/docker/docker-compose.prod.yml logs --no-color
+
+      - name: Tear down
+        if: always()
+        run: docker compose -f infra/docker/docker-compose.prod.yml down -v
