@@ -1,5 +1,5 @@
 #syntax=docker/dockerfile:1
-FROM eclipse-temurin:26-jdk AS build
+FROM eclipse-temurin:25-jdk AS build
 WORKDIR /app
 COPY gradlew .
 COPY gradle gradle
@@ -10,7 +10,7 @@ RUN --mount=type=cache,target=/root/.gradle ./gradlew build --no-daemon || true
 COPY src src 
 RUN --mount=type=cache,target=/root/.gradle ./gradlew bootJar --no-daemon -x test
 
-FROM eclipse-temurin:26-jre AS run
+FROM eclipse-temurin:25-jre AS run
 WORKDIR /app
 RUN addgroup --system spring && adduser --system --ingroup spring spring
 USER spring:spring

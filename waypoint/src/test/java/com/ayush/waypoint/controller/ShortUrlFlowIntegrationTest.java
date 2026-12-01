@@ -1,0 +1,146 @@
+package com.ayush.waypoint.controller;
+
+import com.ayush.waypoint.support.AbstractIntegrationTest;
+import com.ayush.waypoint.utils.UrlShortUtil;
+import com.jayway.jsonpath.JsonPath;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+class ShortUrlFlowIntegrationTest extends AbstractIntegrationTest {
+
+    private static final String TARGET = "https://example.com/some/long/path?x=1";
+
+    @Autowired
+    private MockMvc mvc;
+
+    @Autowired
+    private UrlShortUtil urlShortUtil;
+
+    private String shorten(String url) throws Exception {
+        MvcResult result = mvc.perform(post("/api/shorturl").with(freshClient())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"url\":\"" + url + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andReturn();
+        return JsonPath.read(result.getResponse().getContentAsString(), "$.response.url");
+    }
+
+    private static String codeOf(String shortUrl) {
+        return shortUrl.substring(shortUrl.lastIndexOf('/') + 1);
+    }
+
+    @Test
+    void createReturnsShortUrlUnderBaseUrl() throws Exception {
+        String shortUrl = shorten(TARGET);
+
+        assertThat(shortUrl).startsWith("http://localhost:8080/r/");
+        assertThat(codeOf(shortUrl)).hasSize(10);
+    }
+
+    @Test
+    void shorteningTheSameUrlTwiceReturnsTheSameShortUrl() throws Exception {
+        assertThat(shorten(TARGET)).isEqualTo(shorten(TARGET));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM short_url", Long.class)).isEqualTo(1L);
+    }
+
+    @Test
+    void createRejectsInvalidUrl() throws Exception {
+        mvc.perform(post("/api/shorturl").with(freshClient())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"url\":\"not a url\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success").value(false));
+    }
+
+    @Test
+    void createRejectsEmptyUrl() throws Exception {
+        mvc.perform(post("/api/shorturl").with(freshClient())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"url\":\"\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void redirectSendsTemporaryRedirectToOriginalUrlAndCountsTheClick() throws Exception {
+        String code = codeOf(shorten(TARGET));
+
+        mvc.perform(get("/r/" + code))
+                .andExpect(status().isTemporaryRedirect())
+                .andExpect(header().string("Location", TARGET));
+        mvc.perform(get("/r/" + code))
+                .andExpect(status().isTemporaryRedirect());
+
+        mvc.perform(get("/api/shorturl/" + code + "/stats").with(freshClient()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.response.count").value(2));
+    }
+
+    @Test
+    void statsStartAtZero() throws Exception {
+        String code = codeOf(shorten(TARGET));
+
+        mvc.perform(get("/api/shorturl/" + code + "/stats").with(freshClient()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.response.count").value(0));
+    }
+
+    // --- Not-found behaviour -------------------------------------------------
+    // These pin down CURRENT behaviour: an unknown or malformed code answers
+    // with a 302 to /not-found instead of a real 404. Phase 2 fixes that and
+    // flips these assertions.
+
+    @Test
+    void redirectForUnknownIdGoesToNotFoundPage() throws Exception {
+        String unknownCode = urlShortUtil.encode(987_654_321L);
+
+        mvc.perform(get("/r/" + unknownCode))
+                .andExpect(status().isFound())
+                .andExpect(redirectedUrl("/not-found"));
+    }
+
+    @Test
+    void redirectForMalformedCodeGoesToNotFoundPage() throws Exception {
+        mvc.perform(get("/r/!!!"))
+                .andExpect(status().isFound())
+                .andExpect(redirectedUrl("/not-found"));
+    }
+
+    @Test
+    void notFoundPageRenders() throws Exception {
+        mvc.perform(get("/not-found"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("not-found"));
+    }
+
+    @Test
+    void statsForUnknownIdReturnsJson404() throws Exception {
+        String unknownCode = urlShortUtil.encode(987_654_321L);
+
+        mvc.perform(get("/api/shorturl/" + unknownCode + "/stats").with(freshClient()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.success").value(false));
+    }
+
+    @Test
+    void statsForMalformedCodeReturnsJson404() throws Exception {
+        mvc.perform(get("/api/shorturl/!!!/stats").with(freshClient()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.success").value(false));
+    }
+
+    @Test
+    void flywayAppliedTheBaselineMigration() {
+        Integer applied = jdbc.queryForObject(
+                "SELECT count(*) FROM flyway_schema_history WHERE success AND version = '1'", Integer.class);
+        assertThat(applied).isEqualTo(1);
+    }
+}
