@@ -11,6 +11,7 @@ public class ConfigProperty {
     private String baseUrl;
     private String hashIdSalt;
     private final RateLimit rateLimit = new RateLimit();
+    private final Cache cache = new Cache();
 
     public String getHashIdSalt() {
         return hashIdSalt;
@@ -26,6 +27,28 @@ public class ConfigProperty {
 
     public void setHashIdSalt(String hashIdSalt) {
         this.hashIdSalt = hashIdSalt;
+    }
+
+    /** Public short URL for a code, e.g. http://host/r/abc. */
+    public String shortUrlFor(String code) {
+        return baseUrl + "r/" + code;
+    }
+
+    public Cache getCache() {
+        return cache;
+    }
+
+    public static class Cache {
+        /** Upper bound for how long a resolved link stays in Redis (it never outlives the link's own expiry). */
+        private Duration ttl = Duration.ofHours(24);
+
+        public Duration getTtl() {
+            return ttl;
+        }
+
+        public void setTtl(Duration ttl) {
+            this.ttl = ttl;
+        }
     }
 
     public RateLimit getRateLimit() {

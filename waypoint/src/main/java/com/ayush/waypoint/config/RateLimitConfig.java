@@ -12,7 +12,7 @@ public class RateLimitConfig {
     /** Creating links and reading stats: strict. */
     @Bean
     public FilterRegistrationBean<RateLimitFilter> apiRateLimitFilter(ConfigProperty config, MeterRegistry registry) {
-        return register("api", config.getRateLimit().getApi(), 1, registry, "/api/shorturl/*");
+        return register("api", config.getRateLimit().getApi(), 1, registry, "/api/shorturl/*", "/api/owners/*");
     }
 
     /** Following short links: far more generous, but no longer unlimited. */
@@ -22,10 +22,10 @@ public class RateLimitConfig {
     }
 
     private static FilterRegistrationBean<RateLimitFilter> register(
-            String name, ConfigProperty.Limit limit, int order, MeterRegistry registry, String urlPattern) {
+            String name, ConfigProperty.Limit limit, int order, MeterRegistry registry, String... urlPatterns) {
         FilterRegistrationBean<RateLimitFilter> registration = new FilterRegistrationBean<>();
         registration.setFilter(new RateLimitFilter(name, limit.getCapacity(), limit.getWindow(), registry));
-        registration.addUrlPatterns(urlPattern);
+        registration.addUrlPatterns(urlPatterns);
         registration.setName(name + "RateLimitFilter");
         registration.setOrder(order);
         return registration;

@@ -29,7 +29,7 @@ class ShortUrlFlowIntegrationTest extends AbstractIntegrationTest {
         MvcResult result = mvc.perform(post("/api/shorturl").with(freshClient())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"url\":\"" + url + "\"}"))
-                .andExpect(status().isOk())
+                .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.success").value(true))
                 .andReturn();
         return JsonPath.read(result.getResponse().getContentAsString(), "$.response.url");
@@ -48,9 +48,17 @@ class ShortUrlFlowIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void shorteningTheSameUrlTwiceReturnsTheSameShortUrl() throws Exception {
-        assertThat(shorten(TARGET)).isEqualTo(shorten(TARGET));
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM short_url", Long.class)).isEqualTo(1L);
+    void shorteningTheSameUrlTwiceMakesTwoWorkingCodes() throws Exception {
+        String first = shorten(TARGET);
+        String second = shorten(TARGET);
+
+        assertThat(first).isNotEqualTo(second);
+        for (String shortUrl : new String[]{first, second}) {
+            mvc.perform(get("/r/" + codeOf(shortUrl)).with(freshClient()))
+                    .andExpect(status().isTemporaryRedirect())
+                    .andExpect(header().string("Location", TARGET));
+        }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM short_url", Long.class)).isEqualTo(2L);
     }
 
     @Test
@@ -138,8 +146,8 @@ class ShortUrlFlowIntegrationTest extends AbstractIntegrationTest {
     @Test
     void flywayAppliedTheBaselineMigration() {
         Integer applied = jdbc.queryForObject(
-                "SELECT count(*) FROM flyway_schema_history WHERE success AND version = '1'", Integer.class);
-        assertThat(applied).isEqualTo(1);
+                "SELECT count(*) FROM flyway_schema_history WHERE success AND version IN ('1','2','3')", Integer.class);
+        assertThat(applied).isEqualTo(3);
     }
 
     // --- Target URL validation ----------------------------------------------

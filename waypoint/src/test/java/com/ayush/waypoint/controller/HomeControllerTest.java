@@ -1,8 +1,8 @@
 package com.ayush.waypoint.controller;
 
-import com.ayush.waypoint.exception.NotFoundException;
 import com.ayush.waypoint.service.ShortUrlService;
-import com.ayush.waypoint.utils.UrlShortUtil;
+import com.ayush.waypoint.service.ShortUrlService.Resolution;
+import com.ayush.waypoint.service.ShortUrlService.Status;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -31,21 +31,21 @@ class HomeControllerTest {
     @Mock
     private ShortUrlService service;
 
-    private final UrlShortUtil util = new UrlShortUtil("unit-test-salt");
+    private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
     private final MockHttpServletResponse response = new MockHttpServletResponse();
 
     private HomeController controller() {
-        return new HomeController(service, util, new SimpleMeterRegistry());
+        return new HomeController(service, registry);
     }
 
     @Test
     void successfulRedirectIs307AndCountsTheClickAfterTheLookup() throws Exception {
-        when(service.findById(ID)).thenReturn(TARGET);
+        when(service.resolve("abc")).thenReturn(new Resolution(Status.FOUND, ID, TARGET));
 
-        ModelAndView result = controller().redirect(util.encode(ID), response);
+        ModelAndView result = controller().redirect("abc", response);
 
         InOrder order = inOrder(service);
-        order.verify(service).findById(ID);
+        order.verify(service).resolve("abc");
         order.verify(service).increaseCount(ID);
 
         MockHttpServletResponse rendered = new MockHttpServletResponse();
@@ -53,13 +53,14 @@ class HomeControllerTest {
         assertThat(rendered.getStatus()).isEqualTo(307);
         assertThat(rendered.getHeader("Location")).isEqualTo(TARGET);
         assertThat(response.getHeader("Cache-Control")).contains("no-store");
+        assertThat(registry.find("waypoint.redirect").tag("outcome", "found").timer().count()).isEqualTo(1);
     }
 
     @Test
-    void unknownIdIs404AndIsNotCounted() {
-        when(service.findById(ID)).thenThrow(new NotFoundException("missing"));
+    void unknownCodeIs404AndIsNotCounted() {
+        when(service.resolve("nope")).thenReturn(new Resolution(Status.NOT_FOUND, null, null));
 
-        ModelAndView result = controller().redirect(util.encode(ID), response);
+        ModelAndView result = controller().redirect("nope", response);
 
         assertThat(result.getStatus()).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(result.getViewName()).isEqualTo("not-found");
@@ -67,19 +68,24 @@ class HomeControllerTest {
     }
 
     @Test
-    void malformedCodeIs404AndTouchesNothing() {
-        ModelAndView result = controller().redirect("!!!", response);
+    void expiredOrUsedLinkIs410AndIsNotCounted() {
+        when(service.resolve("old")).thenReturn(new Resolution(Status.GONE, null, null));
 
-        assertThat(result.getStatus()).isEqualTo(HttpStatus.NOT_FOUND);
-        verifyNoInteractions(service);
+        ModelAndView result = controller().redirect("old", response);
+
+        assertThat(result.getStatus()).isEqualTo(HttpStatus.GONE);
+        assertThat(result.getViewName()).isEqualTo("gone");
+        verify(service, never()).increaseCount(anyLong());
+        assertThat(registry.find("waypoint.redirect").tag("outcome", "gone").timer().count()).isEqualTo(1);
     }
 
     @Test
     void infrastructureFailuresSurfaceInsteadOfBecomingNotFound() {
-        when(service.findById(ID)).thenThrow(new DataAccessResourceFailureException("database down"));
+        when(service.resolve("abc")).thenThrow(new DataAccessResourceFailureException("database down"));
 
-        assertThatThrownBy(() -> controller().redirect(util.encode(ID), response))
+        assertThatThrownBy(() -> controller().redirect("abc", response))
                 .isInstanceOf(DataAccessResourceFailureException.class);
         verify(service, never()).increaseCount(anyLong());
+        assertThat(registry.find("waypoint.redirect").tag("outcome", "error").timer().count()).isEqualTo(1);
     }
 }

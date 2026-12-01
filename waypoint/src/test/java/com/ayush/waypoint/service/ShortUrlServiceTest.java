@@ -1,108 +1,232 @@
 package com.ayush.waypoint.service;
 
 import com.ayush.waypoint.domain.ShortUrl;
+import com.ayush.waypoint.exception.AliasTakenException;
+import com.ayush.waypoint.exception.ForbiddenException;
 import com.ayush.waypoint.exception.NotFoundException;
 import com.ayush.waypoint.repository.ShortUrlRepository;
+import com.ayush.waypoint.service.ShortUrlService.CreateCommand;
+import com.ayush.waypoint.service.ShortUrlService.Resolution;
+import com.ayush.waypoint.service.ShortUrlService.Status;
+import com.ayush.waypoint.utils.UrlShortUtil;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
-import org.mockito.Spy;
-import io.micrometer.core.instrument.MeterRegistry;
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import org.springframework.cache.CacheManager;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class ShortUrlServiceTest {
 
-    @Mock
-    private ShortUrlRepository shortUrlRepository;
+    private static final String URL = "https://example.com/target";
 
+    @Mock
+    private ShortUrlRepository repository;
     @Mock
     private PlatformTransactionManager transactionManager;
-
     @Mock
-    private CacheManager cacheManager;
+    private LinkCache cache;
 
-    @Spy
-    private MeterRegistry registry = new SimpleMeterRegistry();
+    private final UrlShortUtil util = new UrlShortUtil("unit-test-salt");
 
-    @InjectMocks
-    private ShortUrlService shortUrlService;
+    private ShortUrlService service() {
+        return new ShortUrlService(repository, transactionManager, cache, util);
+    }
 
-    private final String originalUrl = "https://example.com/test";
+    private static ShortUrl link(long id, String code, Instant expiresAt, boolean oneTime, Long ownerId) {
+        return new ShortUrl(id, code, URL, expiresAt, oneTime, ownerId);
+    }
+
+    // --- create -------------------------------------------------------------
 
     @Test
-    void findByOriginalUrlShouldSaveOnlyOnceWhenCalledTwiceWithSameUrl() {
-        ShortUrl existing = new ShortUrl(originalUrl);
-        when(shortUrlRepository.findByUrl(originalUrl)).thenReturn(Optional.empty()).thenReturn(Optional.of(existing));
-        when(shortUrlRepository.saveAndFlush(any(ShortUrl.class))).thenAnswer(invocation -> invocation.getArgument(0));
+    void createDerivesTheDefaultCodeFromTheAllocatedId() {
+        when(repository.nextId()).thenReturn(100_001L);
+        when(repository.saveAndFlush(any(ShortUrl.class))).thenAnswer(i -> i.getArgument(0));
 
-        ShortUrl firstCall = shortUrlService.findByOriginalUrl(originalUrl);
-        ShortUrl secondCall = shortUrlService.findByOriginalUrl(originalUrl);
+        ShortUrl created = service().create(new CreateCommand(URL, null, null, false, null));
 
-        assertNotNull(firstCall);
-        assertNotNull(secondCall);
-        assertEquals(firstCall.getUrl(), secondCall.getUrl(), "Both results should refer to the same original URL");
-        verify(shortUrlRepository, times(2)).findByUrl(originalUrl);
-        verify(shortUrlRepository, times(1)).saveAndFlush(any(ShortUrl.class));
-        verifyNoMoreInteractions(shortUrlRepository);
+        assertThat(created.getId()).isEqualTo(100_001L);
+        assertThat(created.getCode()).isEqualTo(util.encode(100_001L));
+        verify(cache).evict(created.getCode());
     }
 
     @Test
-    void findByOriginalUrlReadsTheWinnersRowWhenItLosesTheInsertRace() {
-        ShortUrl winner = new ShortUrl(originalUrl);
-        when(shortUrlRepository.findByUrl(originalUrl))
-                .thenReturn(Optional.empty())      // initial lookup misses
-                .thenReturn(Optional.of(winner));  // re-read after the conflict
-        when(shortUrlRepository.saveAndFlush(any(ShortUrl.class)))
-                .thenThrow(new DataIntegrityViolationException("duplicate key"));
+    void createUsesTheCustomAliasAsTheCode() {
+        when(repository.nextId()).thenReturn(5L);
+        when(repository.saveAndFlush(any(ShortUrl.class))).thenAnswer(i -> i.getArgument(0));
 
-        ShortUrl result = shortUrlService.findByOriginalUrl(originalUrl);
+        ShortUrl created = service().create(new CreateCommand(URL, "my-link", null, false, 9L));
 
-        assertSame(winner, result);
+        assertThat(created.getCode()).isEqualTo("my-link");
+        assertThat(created.getOwnerId()).isEqualTo(9L);
     }
 
     @Test
-    void findByOriginalUrlRethrowsWhenTheConflictingRowCannotBeFound() {
-        DataIntegrityViolationException conflict = new DataIntegrityViolationException("duplicate key");
-        when(shortUrlRepository.findByUrl(originalUrl)).thenReturn(Optional.empty());
-        when(shortUrlRepository.saveAndFlush(any(ShortUrl.class))).thenThrow(conflict);
+    void aTakenAliasIsAConflict() {
+        when(repository.nextId()).thenReturn(5L);
+        when(repository.saveAndFlush(any(ShortUrl.class))).thenThrow(new DataIntegrityViolationException("dup"));
 
-        DataIntegrityViolationException thrown = assertThrows(DataIntegrityViolationException.class,
-                () -> shortUrlService.findByOriginalUrl(originalUrl));
-
-        assertSame(conflict, thrown);
+        assertThatThrownBy(() -> service().create(new CreateCommand(URL, "taken", null, false, null)))
+                .isInstanceOf(AliasTakenException.class);
     }
 
     @Test
-    void findByIdThrowsNotFoundExceptionWhenMissing() {
-        when(shortUrlRepository.findById(eq(42L))).thenReturn(Optional.empty());
-
-        NotFoundException exception = assertThrows(NotFoundException.class,
-                () -> shortUrlService.findById(42L));
-
-        assertTrue(exception.getMessage().contains("Invalid short URL id"));
-        verify(shortUrlRepository, times(1)).findById(42L);
+    void aReservedAliasIsRejectedBeforeTouchingTheDatabase() {
+        assertThatThrownBy(() -> service().create(new CreateCommand(URL, "admin", null, false, null)))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("reserved");
+        verifyNoInteractions(repository);
     }
 
     @Test
-    void increaseCountShouldCallRepositoryIncrementCountOnce() {
-        doNothing().when(shortUrlRepository).incrementCount(eq(123L));
+    void aGeneratedCodeThatCollidesWithAnAliasIsRetriedWithTheNextId() {
+        when(repository.nextId()).thenReturn(10L, 11L);
+        when(repository.saveAndFlush(any(ShortUrl.class)))
+                .thenThrow(new DataIntegrityViolationException("collides with somebody's alias"))
+                .thenAnswer(i -> i.getArgument(0));
 
-        shortUrlService.increaseCount(123L);
+        ShortUrl created = service().create(new CreateCommand(URL, null, null, false, null));
 
-        verify(shortUrlRepository, times(1)).incrementCount(123L);
-        verifyNoMoreInteractions(shortUrlRepository);
+        assertThat(created.getId()).isEqualTo(11L);
+        assertThat(created.getCode()).isEqualTo(util.encode(11L));
+    }
+
+    // --- resolve ------------------------------------------------------------
+
+    @Test
+    void malformedCodesTouchNeitherRedisNorTheDatabase() {
+        assertThat(service().resolve("!!!").status()).isEqualTo(Status.NOT_FOUND);
+        assertThat(service().resolve("x".repeat(33)).status()).isEqualTo(Status.NOT_FOUND);
+        verifyNoInteractions(repository, cache);
+    }
+
+    @Test
+    void aCacheHitIsServedWithoutTheDatabase() {
+        when(cache.get("abc")).thenReturn(Optional.of(new LinkCache.Cached(7, URL, null)));
+
+        Resolution r = service().resolve("abc");
+
+        assertThat(r.status()).isEqualTo(Status.FOUND);
+        assertThat(r.id()).isEqualTo(7L);
+        assertThat(r.url()).isEqualTo(URL);
+        verifyNoInteractions(repository);
+    }
+
+    @Test
+    void aCachedLinkThatHasExpiredIsGoneAndEvicted() {
+        Instant past = Instant.now().minus(1, ChronoUnit.MINUTES);
+        when(cache.get("abc")).thenReturn(Optional.of(new LinkCache.Cached(7, URL, past)));
+
+        assertThat(service().resolve("abc").status()).isEqualTo(Status.GONE);
+        verify(cache).evict("abc");
+    }
+
+    @Test
+    void anUnknownCodeIsNotFound() {
+        when(cache.get("nope")).thenReturn(Optional.empty());
+        when(repository.findByCode("nope")).thenReturn(Optional.empty());
+
+        assertThat(service().resolve("nope").status()).isEqualTo(Status.NOT_FOUND);
+    }
+
+    @Test
+    void aDatabaseHitIsCachedAndServed() {
+        ShortUrl found = link(7, "abc", null, false, null);
+        when(cache.get("abc")).thenReturn(Optional.empty());
+        when(repository.findByCode("abc")).thenReturn(Optional.of(found));
+
+        Resolution r = service().resolve("abc");
+
+        assertThat(r.status()).isEqualTo(Status.FOUND);
+        verify(cache).put("abc", found);
+    }
+
+    @Test
+    void anExpiredLinkIsGoneAndNotCached() {
+        ShortUrl expired = link(7, "abc", Instant.now().minus(1, ChronoUnit.SECONDS), false, null);
+        when(cache.get("abc")).thenReturn(Optional.empty());
+        when(repository.findByCode("abc")).thenReturn(Optional.of(expired));
+
+        assertThat(service().resolve("abc").status()).isEqualTo(Status.GONE);
+        verify(cache, never()).put(any(), any());
+    }
+
+    @Test
+    void aUsedUpOneTimeLinkIsGone() {
+        ShortUrl used = link(7, "abc", null, true, null);
+        ReflectionTestUtils.setField(used, "consumedAt", Instant.now());
+        when(cache.get("abc")).thenReturn(Optional.empty());
+        when(repository.findByCode("abc")).thenReturn(Optional.of(used));
+
+        assertThat(service().resolve("abc").status()).isEqualTo(Status.GONE);
+        verify(repository, never()).consume(anyLong(), any());
+    }
+
+    @Test
+    void theFirstVisitToAOneTimeLinkClaimsItAndIsNeverCached() {
+        ShortUrl once = link(7, "abc", null, true, null);
+        when(cache.get("abc")).thenReturn(Optional.empty());
+        when(repository.findByCode("abc")).thenReturn(Optional.of(once));
+        when(repository.consume(eq(7L), any())).thenReturn(1);
+
+        assertThat(service().resolve("abc").status()).isEqualTo(Status.FOUND);
+        verify(cache, never()).put(any(), any());
+    }
+
+    @Test
+    void aLostRaceForAOneTimeLinkIsGone() {
+        ShortUrl once = link(7, "abc", null, true, null);
+        when(cache.get("abc")).thenReturn(Optional.empty());
+        when(repository.findByCode("abc")).thenReturn(Optional.of(once));
+        when(repository.consume(eq(7L), any())).thenReturn(0);
+
+        assertThat(service().resolve("abc").status()).isEqualTo(Status.GONE);
+    }
+
+    // --- delete -------------------------------------------------------------
+
+    @Test
+    void theOwnerCanDeleteAndTheCacheEntryIsEvicted() {
+        when(repository.findByCode("abc")).thenReturn(Optional.of(link(7, "abc", null, false, 3L)));
+
+        service().delete("abc", 3L);
+
+        verify(repository).deleteById(7L);
+        verify(cache).evict("abc");
+    }
+
+    @Test
+    void someoneElseCannotDelete() {
+        when(repository.findByCode("abc")).thenReturn(Optional.of(link(7, "abc", null, false, 3L)));
+
+        assertThatThrownBy(() -> service().delete("abc", 4L)).isInstanceOf(ForbiddenException.class);
+        verify(repository, never()).deleteById(anyLong());
+    }
+
+    @Test
+    void anonymousLinksCannotBeDeletedByAnyone() {
+        when(repository.findByCode("abc")).thenReturn(Optional.of(link(7, "abc", null, false, null)));
+
+        assertThatThrownBy(() -> service().delete("abc", 4L)).isInstanceOf(ForbiddenException.class);
+    }
+
+    @Test
+    void deletingAnUnknownLinkIsNotFound() {
+        when(repository.findByCode("abc")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service().delete("abc", 4L)).isInstanceOf(NotFoundException.class);
     }
 }

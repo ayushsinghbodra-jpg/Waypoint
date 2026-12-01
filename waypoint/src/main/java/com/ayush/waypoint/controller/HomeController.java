@@ -1,8 +1,6 @@
 package com.ayush.waypoint.controller;
 
-import com.ayush.waypoint.exception.NotFoundException;
 import com.ayush.waypoint.service.ShortUrlService;
-import com.ayush.waypoint.utils.UrlShortUtil;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import jakarta.servlet.http.HttpServletResponse;
@@ -19,22 +17,20 @@ import org.springframework.web.servlet.view.RedirectView;
 public class HomeController {
     private static final Logger log = LoggerFactory.getLogger(HomeController.class);
     private final ShortUrlService shortUrlService;
-    private final UrlShortUtil urlShortUtil;
     private final MeterRegistry registry;
 
-    public HomeController(ShortUrlService shortUrlService, UrlShortUtil urlShortUtil, MeterRegistry registry) {
+    public HomeController(ShortUrlService shortUrlService, MeterRegistry registry) {
         this.shortUrlService = shortUrlService;
-        this.urlShortUtil = urlShortUtil;
         this.registry = registry;
     }
 
     /**
-     * Unknown or malformed codes get a real 404 (with the HTML not-found page).
-     * Anything else that goes wrong (database or cache outage, bugs) is NOT
-     * reported as "not found": it propagates and becomes a 5xx.
+     * 307 to the target; 404 for unknown or malformed codes; 410 for links that
+     * expired or were already used. Anything else that goes wrong (database
+     * outage, bugs) is NOT reported as "not found": it propagates as a 5xx.
      */
-    @GetMapping("/r/{path}")
-    public ModelAndView redirect(@PathVariable String path, HttpServletResponse response) {
+    @GetMapping("/r/{code}")
+    public ModelAndView redirect(@PathVariable String code, HttpServletResponse response) {
         Timer.Sample sample = Timer.start(registry);
         String outcome = "error";
         try {
@@ -42,24 +38,26 @@ public class HomeController {
             response.setHeader("Pragma", "no-cache");
             response.setHeader("Expires", "0");
 
-            Long id;
-            String targetUrl;
-            try {
-                id = urlShortUtil.decode(path);
-                targetUrl = shortUrlService.findById(id);
-            } catch (NotFoundException | IllegalArgumentException e) {
-                log.warn("Short URL not found for path: {}", path);
-                outcome = "not_found";
-                return new ModelAndView("not-found", HttpStatus.NOT_FOUND);
+            ShortUrlService.Resolution resolution = shortUrlService.resolve(code);
+            switch (resolution.status()) {
+                case NOT_FOUND -> {
+                    log.warn("Short URL not found for code: {}", code);
+                    outcome = "not_found";
+                    return new ModelAndView("not-found", HttpStatus.NOT_FOUND);
+                }
+                case GONE -> {
+                    outcome = "gone";
+                    return new ModelAndView("gone", HttpStatus.GONE);
+                }
+                default -> {
+                    // Only count clicks that resolve to a real link.
+                    shortUrlService.increaseCount(resolution.id());
+                    RedirectView redirectView = new RedirectView(resolution.url());
+                    redirectView.setStatusCode(HttpStatus.TEMPORARY_REDIRECT);
+                    outcome = "found";
+                    return new ModelAndView(redirectView);
+                }
             }
-
-            // Only count clicks that resolve to a real link.
-            shortUrlService.increaseCount(id);
-
-            RedirectView redirectView = new RedirectView(targetUrl);
-            redirectView.setStatusCode(HttpStatus.TEMPORARY_REDIRECT);
-            outcome = "found";
-            return new ModelAndView(redirectView);
         } finally {
             sample.stop(Timer.builder("waypoint.redirect")
                     .description("Time to resolve a short code and answer the redirect")

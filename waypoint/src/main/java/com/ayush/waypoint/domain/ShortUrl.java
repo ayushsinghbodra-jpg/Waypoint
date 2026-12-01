@@ -1,56 +1,119 @@
-    package com.ayush.waypoint.domain;
+package com.ayush.waypoint.domain;
 
-    import org.springframework.data.annotation.CreatedDate;
-    import org.springframework.data.jpa.domain.support.AuditingEntityListener;
+import jakarta.persistence.*;
+import org.springframework.data.annotation.CreatedDate;
+import org.springframework.data.domain.Persistable;
+import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
-    import jakarta.persistence.*;
-    import java.time.LocalDateTime;
+import java.time.Instant;
+import java.time.LocalDateTime;
 
+/**
+ * One short link. The id is allocated by the application (nextval('seq')) so the
+ * default code can be derived from it before the row is inserted; that is why
+ * this entity implements {@link Persistable} (Spring Data cannot tell "new" from
+ * "existing" by looking at a pre-assigned id).
+ */
+@Entity
+@EntityListeners(AuditingEntityListener.class)
+public class ShortUrl implements Persistable<Long> {
 
+    @Id
+    private Long id;
 
-    @Entity
-    @EntityListeners(value = AuditingEntityListener.class)
-    @SequenceGenerator(name = "seq", initialValue = 100000)
-    public class ShortUrl {
-        
-        @Id
-        @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "seq")
-        private Long id;
+    @Column(nullable = false, unique = true, length = 32)
+    private String code;
 
-        @CreatedDate
-        @Column(nullable = false)
-        private LocalDateTime created;
+    @Column(length = 1000, nullable = false)
+    private String url;
 
-        @Column(length = 1000, unique = true, nullable = false)
-        private String url;
+    @CreatedDate
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private LocalDateTime createdAt;
 
-        @Column(nullable = false)
-        private Long count = 0L;
+    @Column(nullable = false)
+    private Long count = 0L;
 
-        protected ShortUrl() {
-        }
+    @Column(name = "expires_at")
+    private Instant expiresAt;
 
-        public ShortUrl(String url) {
-            this.url = url;
-        }
+    @Column(name = "one_time", nullable = false)
+    private boolean oneTime;
 
-        public Long getId() {
-            return id;
-        }
+    @Column(name = "consumed_at")
+    private Instant consumedAt;
 
-        public LocalDateTime getCreated() {
-            return created;
-        }
+    @Column(name = "owner_id")
+    private Long ownerId;
 
-        public String getUrl() {
-            return url;
-        }
+    @Transient
+    private boolean isNew = true;
 
-        public Long getCount() {
-            return count;
-        }
-
-        public void increaseCount() {
-            this.count++;
-        }
+    protected ShortUrl() {
     }
+
+    public ShortUrl(Long id, String code, String url, Instant expiresAt, boolean oneTime, Long ownerId) {
+        this.id = id;
+        this.code = code;
+        this.url = url;
+        this.expiresAt = expiresAt;
+        this.oneTime = oneTime;
+        this.ownerId = ownerId;
+    }
+
+    @PostLoad
+    @PostPersist
+    void markNotNew() {
+        this.isNew = false;
+    }
+
+    @Override
+    public Long getId() {
+        return id;
+    }
+
+    @Override
+    public boolean isNew() {
+        return isNew;
+    }
+
+    public String getCode() {
+        return code;
+    }
+
+    public String getUrl() {
+        return url;
+    }
+
+    public LocalDateTime getCreatedAt() {
+        return createdAt;
+    }
+
+    public Long getCount() {
+        return count;
+    }
+
+    public Instant getExpiresAt() {
+        return expiresAt;
+    }
+
+    public boolean isOneTime() {
+        return oneTime;
+    }
+
+    public Instant getConsumedAt() {
+        return consumedAt;
+    }
+
+    public Long getOwnerId() {
+        return ownerId;
+    }
+
+    public boolean isExpired(Instant now) {
+        return expiresAt != null && !expiresAt.isAfter(now);
+    }
+
+    public boolean isConsumed() {
+        return consumedAt != null;
+    }
+}

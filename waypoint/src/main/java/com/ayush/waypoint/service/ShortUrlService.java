@@ -1,100 +1,143 @@
 package com.ayush.waypoint.service;
 
 import com.ayush.waypoint.domain.ShortUrl;
+import com.ayush.waypoint.exception.AliasTakenException;
+import com.ayush.waypoint.exception.ForbiddenException;
 import com.ayush.waypoint.exception.NotFoundException;
 import com.ayush.waypoint.repository.ShortUrlRepository;
-import io.micrometer.core.instrument.Counter;
-import io.micrometer.core.instrument.MeterRegistry;
+import com.ayush.waypoint.utils.UrlShortUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.cache.annotation.CacheEvict;
-import org.springframework.cache.Cache;
-import org.springframework.cache.CacheManager;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Instant;
+import java.util.Optional;
+import java.util.regex.Pattern;
+
 @Service
 public class ShortUrlService {
 
     private static final Logger log = LoggerFactory.getLogger(ShortUrlService.class);
-    private final ShortUrlRepository shortUrlRepository;
-    private final TransactionTemplate transactionTemplate;
-    private final CacheManager cacheManager;
-    private final Counter cacheHits;
-    private final Counter cacheMisses;
+    private static final Pattern CODE = Pattern.compile("[A-Za-z0-9_-]{1,32}");
+    private static final int MAX_CODE_ATTEMPTS = 5;
 
-    public ShortUrlService(ShortUrlRepository shortUrlRepository, PlatformTransactionManager transactionManager,
-                           CacheManager cacheManager, MeterRegistry registry) {
-        this.shortUrlRepository = shortUrlRepository;
-        this.transactionTemplate = new TransactionTemplate(transactionManager);
-        this.cacheManager = cacheManager;
-        this.cacheHits = Counter.builder("waypoint.cache.lookups").tag("result", "hit")
-                .description("Redirect target lookups by cache result").register(registry);
-        this.cacheMisses = Counter.builder("waypoint.cache.lookups").tag("result", "miss")
-                .description("Redirect target lookups by cache result").register(registry);
+    public enum Status { FOUND, NOT_FOUND, GONE }
+
+    /** Outcome of following a short code. {@code id} and {@code url} are set only for FOUND. */
+    public record Resolution(Status status, Long id, String url) {
+        static final Resolution NOT_FOUND = new Resolution(Status.NOT_FOUND, null, null);
+        static final Resolution GONE = new Resolution(Status.GONE, null, null);
+
+        static Resolution found(long id, String url) {
+            return new Resolution(Status.FOUND, id, url);
+        }
+    }
+
+    public record CreateCommand(String url, String alias, Instant expiresAt, boolean oneTime, Long ownerId) {
+    }
+
+    private final ShortUrlRepository repository;
+    private final TransactionTemplate transactions;
+    private final LinkCache cache;
+    private final UrlShortUtil urlShortUtil;
+
+    public ShortUrlService(ShortUrlRepository repository, PlatformTransactionManager transactionManager,
+                           LinkCache cache, UrlShortUtil urlShortUtil) {
+        this.repository = repository;
+        this.transactions = new TransactionTemplate(transactionManager);
+        this.cache = cache;
+        this.urlShortUtil = urlShortUtil;
     }
 
     /**
-     * Returns the short URL for {@code url}, creating it if needed.
+     * Creates a new link. Every call makes a new code, even for a URL that was
+     * shortened before: one URL may have many codes.
      *
-     * <p>Two requests for the same new URL can both miss the lookup and both try
-     * to insert; the database's unique constraint lets exactly one win. This is
-     * deliberately not {@code @Transactional}: the constraint violation surfaces
-     * when the insert's transaction ends, so it can only be caught outside that
-     * transaction. The loser then reads the winner's row in a fresh transaction.
+     * <p>A custom alias that is already taken is a conflict. A generated code that
+     * happens to equal somebody's alias is retried with the next id. Not
+     * {@code @Transactional}: the unique-constraint violation surfaces when the
+     * insert's transaction ends, so it can only be caught outside it.
      */
-    public ShortUrl findByOriginalUrl(String url) {
-        try {
-            return transactionTemplate.execute(status ->
-                    shortUrlRepository.findByUrl(url)
-                            .orElseGet(() -> shortUrlRepository.saveAndFlush(new ShortUrl(url))));
-        } catch (DataIntegrityViolationException e) {
-            log.debug("Lost a race creating a short URL; reading the winner's row");
-            return shortUrlRepository.findByUrl(url).orElseThrow(() -> e);
+    public ShortUrl create(CreateCommand command) {
+        String alias = command.alias();
+        if (alias != null) {
+            AliasPolicy.validate(alias);
         }
-    }
-
-    /** Resolves the target URL for an id, through the Redis-backed "urls" cache. */
-    public String findById(Long id) {
-        Cache cache = cacheManager.getCache("urls");
-        if (cache != null) {
-            String cached = cache.get(id, String.class);
-            if (cached != null) {
-                cacheHits.increment();
-                return cached;
+        for (int attempt = 0; attempt < MAX_CODE_ATTEMPTS; attempt++) {
+            long id = repository.nextId();
+            String code = alias != null ? alias : urlShortUtil.encode(id);
+            ShortUrl link = new ShortUrl(id, code, command.url(), command.expiresAt(), command.oneTime(), command.ownerId());
+            try {
+                ShortUrl saved = transactions.execute(status -> repository.saveAndFlush(link));
+                cache.evict(code); // clears any stale entry left by a previous link with this code
+                return saved;
+            } catch (DataIntegrityViolationException e) {
+                if (alias != null) {
+                    throw new AliasTakenException("Alias is already taken");
+                }
+                log.debug("Generated code {} collided with an existing code; trying the next id", code);
             }
         }
-        cacheMisses.increment();
-        log.debug("Cache miss, reading the database for id: {}", id);
-        String url = shortUrlRepository.findById(id)
-                .orElseThrow(() -> new NotFoundException("Invalid short URL id: " + id))
-                .getUrl();
-        if (cache != null) {
-            cache.put(id, url);
-        }
-        return url;
+        throw new IllegalStateException("Could not allocate a unique code");
     }
 
-    @CacheEvict(value = "urls", key = "#id")
-    @Transactional
-    public void deleteById(Long id) {
-        if (!shortUrlRepository.existsById(id)) {
-            throw new NotFoundException("Short URL not found with id: " + id);
+    /** Follows a code: cache first, then the database. Expired and used-up links are GONE, not NOT_FOUND. */
+    public Resolution resolve(String code) {
+        if (code == null || !CODE.matcher(code).matches()) {
+            return Resolution.NOT_FOUND; // cannot be a code we issued; do not touch Redis or the database
         }
-        shortUrlRepository.deleteById(id);
+        Instant now = Instant.now();
+
+        Optional<LinkCache.Cached> cached = cache.get(code);
+        if (cached.isPresent()) {
+            LinkCache.Cached hit = cached.get();
+            if (hit.expiresAt() != null && !hit.expiresAt().isAfter(now)) {
+                cache.evict(code);
+                return Resolution.GONE;
+            }
+            return Resolution.found(hit.id(), hit.url());
+        }
+
+        ShortUrl link = repository.findByCode(code).orElse(null);
+        if (link == null) {
+            return Resolution.NOT_FOUND;
+        }
+        if (link.isConsumed() || link.isExpired(now)) {
+            return Resolution.GONE;
+        }
+        if (link.isOneTime()) {
+            // The database decides who gets the single use; never cached.
+            return repository.consume(link.getId(), now) == 1
+                    ? Resolution.found(link.getId(), link.getUrl())
+                    : Resolution.GONE;
+        }
+        cache.put(code, link);
+        return Resolution.found(link.getId(), link.getUrl());
+    }
+
+    public ShortUrl getByCode(String code) {
+        if (code == null || !CODE.matcher(code).matches()) {
+            throw new NotFoundException("Short URL not found: " + code);
+        }
+        return repository.findByCode(code).orElseThrow(() -> new NotFoundException("Short URL not found: " + code));
+    }
+
+    /** Deletes a link, but only for the owner who created it. Anonymous links cannot be deleted. */
+    public void delete(String code, Long requesterOwnerId) {
+        ShortUrl link = getByCode(code);
+        if (link.getOwnerId() == null || !link.getOwnerId().equals(requesterOwnerId)) {
+            throw new ForbiddenException("You do not own this link");
+        }
+        transactions.executeWithoutResult(status -> repository.deleteById(link.getId()));
+        cache.evict(code);
     }
 
     @Transactional
     public void increaseCount(Long id) {
-        shortUrlRepository.incrementCount(id);
-    }
-
-    @Transactional(readOnly = true)
-    public ShortUrl findShortUrlById(Long id) {
-        return shortUrlRepository.findById(id)
-                .orElseThrow(() -> new NotFoundException("Invalid short URL id: " + id));
+        repository.incrementCount(id);
     }
 }
