@@ -1,20 +1,20 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<html xmlns:th="http://www.thymeleaf.org" lang="en" data-theme="light">
 <head>
     <meta charset="UTF-8">
-    <title>Link expired - Waypoint</title>
-    <link rel="stylesheet" th:href="@{/css/style.css}">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>This link is no longer available · Waypoint</title>
+    <link rel="icon" href="/images/waypoint-logo.svg" type="image/svg+xml">
+    <link rel="stylesheet" th:href="@{/css/app.css}">
+    <script th:src="@{/js/theme-init.js}"></script>
 </head>
 <body>
-<main class="main">
-    <div style="text-align:center; padding: 150px 20px;">
-        <h1 style="font-size: 80px; color: #2acfcf;">410</h1>
-        <h2>This link is no longer available</h2>
-        <p style="margin: 20px 0;">
-            This link has expired or was already used.
-        </p>
-        <a href="/" class="btn btn-lg">Go Back Home</a>
-    </div>
+<main class="container notfound">
+    <div class="code404">410</div>
+    <h1>This link is no longer available</h1>
+    <p class="hi-sub" lang="hi">यह लिंक अब उपलब्ध नहीं है</p>
+    <p class="muted">It has expired or was a one-time link that has already been used.</p>
+    <a class="btn btn-primary btn-lg" href="/">Go to Waypoint</a>
 </main>
 </body>
 </html>

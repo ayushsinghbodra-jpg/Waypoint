@@ -61,9 +61,14 @@ public class LinkCache {
     private final Counter hits;
     private final Counter misses;
     private final Counter errors;
+    private final Counter bypassed;
+    private final RedisAvailability availability;
 
-    public LinkCache(StringRedisTemplate redis, ConfigProperty config, MeterRegistry registry) {
+    public LinkCache(StringRedisTemplate redis, ConfigProperty config, MeterRegistry registry, RedisAvailability availability) {
         this.redis = redis;
+        this.availability = availability;
+        this.bypassed = Counter.builder("waypoint.cache.lookups").tag("result", "bypassed")
+                .description("Redirect target lookups by cache result").register(registry);
         this.baseTtl = config.getCache().getTtl();
         this.negativeTtl = config.getCache().getNegativeTtl();
         this.negativeHits = Counter.builder("waypoint.cache.lookups").tag("result", "negative_hit")
@@ -78,8 +83,13 @@ public class LinkCache {
     }
 
     public Lookup lookup(String code) {
+        if (!availability.allow()) {
+            bypassed.increment();
+            return Lookup.miss();
+        }
         try {
             String value = redis.opsForValue().get(PREFIX + code);
+            availability.success();
             if (value == null) {
                 misses.increment();
                 return Lookup.miss();
@@ -92,9 +102,10 @@ public class LinkCache {
             (parsed.isPresent() ? hits : misses).increment();
             return parsed.map(Lookup::hit).orElseGet(Lookup::miss);
         } catch (DataAccessException e) {
+            availability.failure();
             errors.increment();
             misses.increment();
-            log.warn("Link cache unavailable, falling back to the database: {}", e.getMessage());
+            log.debug("Link cache unavailable, falling back to the database: {}", e.getMessage());
             return Lookup.miss();
         }
     }
@@ -117,18 +128,28 @@ public class LinkCache {
     }
 
     private void write(String code, String value, Duration ttl) {
+        if (!availability.allow()) {
+            return;
+        }
         try {
             redis.opsForValue().set(PREFIX + code, value, ttl);
+            availability.success();
         } catch (DataAccessException e) {
+            availability.failure();
             errors.increment();
             log.warn("Could not write to the link cache: {}", e.getMessage());
         }
     }
 
     public void evict(String code) {
+        if (!availability.allow()) {
+            return;
+        }
         try {
             redis.delete(PREFIX + code);
+            availability.success();
         } catch (DataAccessException e) {
+            availability.failure();
             errors.increment();
             log.warn("Could not evict from the link cache: {}", e.getMessage());
         }

@@ -35,6 +35,8 @@ services:
       TRUSTED_PROXIES: 172\.28\.0\.2
       # One JSON object per log line, with the request id as a field.
       LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
+      OTLP_TRACES_ENDPOINT: http://jaeger:4318/v1/traces
+      TRACING_SAMPLE_RATE: ${TRACING_SAMPLE_RATE:-0.1}
       # Secrets arrive as files named after the Spring properties they set.
       SPRING_CONFIG_IMPORT: optional:configtree:/run/secrets/
       JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError
@@ -125,12 +127,27 @@ services:
       backend:
         ipv4_address: 172.28.0.2
 
+  # Traces are kept in memory and lost on restart. Swap for a durable backend (Tempo, Elasticsearch) if you need history.
+  jaeger:
+    <<: *small
+    image: jaegertracing/jaeger:2.23.0
+    ports:
+      - "127.0.0.1:${JAEGER_PORT:-16686}:16686"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+    networks:
+      backend:
+
   prometheus:
     <<: *small
     image: prom/prometheus:v3.5.0
     command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=15d"]
     volumes:
       - ../prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../prometheus/rules:/etc/prometheus/rules:ro
       - prometheus-data:/prometheus
     ports:
       - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"

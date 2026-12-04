@@ -1,6 +1,8 @@
 package com.ayush.waypoint.repository;
 
 import com.ayush.waypoint.domain.ShortUrl;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -33,4 +35,29 @@ public interface ShortUrlRepository extends JpaRepository<ShortUrl, Long> {
     @Modifying
     @Query("UPDATE ShortUrl s SET s.consumedAt = :now WHERE s.id = :id AND s.consumedAt IS NULL")
     int consume(@Param("id") Long id, @Param("now") Instant now);
+
+    /** An owner's links, newest first (the sort comes from the Pageable). {@code pattern} is a lower-case LIKE pattern. */
+    @Query("""
+            SELECT s FROM ShortUrl s
+            WHERE s.ownerId = :owner
+              AND (LOWER(s.code) LIKE :pattern ESCAPE '\\' OR LOWER(s.url) LIKE :pattern ESCAPE '\\')
+            """)
+    Page<ShortUrl> search(@Param("owner") Long owner, @Param("pattern") String pattern, Pageable pageable);
+
+    long countByOwnerId(Long ownerId);
+
+    @Query("SELECT COALESCE(SUM(s.count), 0) FROM ShortUrl s WHERE s.ownerId = :owner")
+    long totalClicks(@Param("owner") Long owner);
+
+    /** Links that can still be followed: not expired and not used up. */
+    @Query("""
+            SELECT COUNT(s) FROM ShortUrl s
+            WHERE s.ownerId = :owner AND s.consumedAt IS NULL AND (s.expiresAt IS NULL OR s.expiresAt > :now)
+            """)
+    long countActive(@Param("owner") Long owner, @Param("now") Instant now);
+
+    @Query("SELECT COUNT(s) FROM ShortUrl s WHERE s.ownerId = :owner AND s.expiresAt IS NOT NULL AND s.expiresAt <= :now")
+    long countExpired(@Param("owner") Long owner, @Param("now") Instant now);
+
+    boolean existsByCode(String code);
 }

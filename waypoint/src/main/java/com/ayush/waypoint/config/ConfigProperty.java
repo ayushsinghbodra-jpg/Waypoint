@@ -90,7 +90,12 @@ public class ConfigProperty {
 
     /** Per-client limits. Creating links is cheap to abuse, so it is far stricter than following them. */
     public static class RateLimit {
-        private final Limit api = new Limit(10, Duration.ofMinutes(1));
+        /** Changing things: creating, editing, deleting links; registering owners. */
+        private final Limit api = new Limit(30, Duration.ofMinutes(1));
+        /** Reading through the API and the website: stats, the dashboard. */
+        private final Limit read = new Limit(300, Duration.ofMinutes(1));
+        /** Logging in and registering: strict, to make password guessing slow. */
+        private final Limit auth = new Limit(10, Duration.ofMinutes(1));
         private final Limit redirect = new Limit(120, Duration.ofMinutes(1));
 
         /** Share the counters through Redis so limits hold across replicas (falls back to local if Redis is down). */
@@ -106,6 +111,14 @@ public class ConfigProperty {
 
         public Limit getApi() {
             return api;
+        }
+
+        public Limit getRead() {
+            return read;
+        }
+
+        public Limit getAuth() {
+            return auth;
         }
 
         public Limit getRedirect() {

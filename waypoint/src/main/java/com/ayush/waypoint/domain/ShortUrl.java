@@ -109,6 +109,16 @@ public class ShortUrl implements Persistable<Long> {
         return ownerId;
     }
 
+    /** Changes where the link points. The code stays the same. */
+    public void changeTarget(String newUrl) {
+        this.url = newUrl;
+    }
+
+    /** Sets or clears (null) the expiry. */
+    public void changeExpiry(Instant newExpiry) {
+        this.expiresAt = newExpiry;
+    }
+
     public boolean isExpired(Instant now) {
         return expiresAt != null && !expiresAt.isAfter(now);
     }

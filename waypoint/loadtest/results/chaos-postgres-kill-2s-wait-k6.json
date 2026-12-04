@@ -1,0 +1,440 @@
+{
+    "root_group": {
+        "name": "",
+        "path": "",
+        "id": "d41d8cd98f00b204e9800998ecf8427e",
+        "groups": {},
+        "checks": {}
+    },
+    "metrics": {
+        "http_req_failed{phase:before}": {
+            "passes": 0,
+            "fails": 27891,
+            "thresholds": {
+                "rate<=1": false
+            },
+            "value": 0
+        },
+        "http_req_sending": {
+            "p(95)": 0.050783799999999844,
+            "avg": 0.03140285500628316,
+            "min": 0.006089,
+            "med": 0.025409,
+            "max": 12.365025,
+            "p(90)": 0.04133439999999999
+        },
+        "http_req_duration{phase:after}": {
+            "avg": 24.400780279936008,
+            "min": 0.480934,
+            "med": 1.385923,
+            "max": 2030.237916,
+            "p(90)": 2.886416300000002,
+            "p(95)": 5.002896949999995,
+            "thresholds": {
+                "p(95)<1000000": false
+            }
+        },
+        "http_req_duration": {
+            "p(90)": 7.120336799999999,
+            "p(95)": 22.086803199999977,
+            "avg": 70.74465890610726,
+            "min": 0.480934,
+            "med": 1.655315,
+            "max": 2181.949909
+        },
+        "dropped_iterations": {
+            "count": 31,
+            "rate": 0.2910788647243696
+        },
+        "iteration_duration": {
+            "p(95)": 22.502660399999982,
+            "avg": 71.26178774247444,
+            "min": 0.569035,
+            "med": 1.872051,
+            "max": 2183.297828,
+            "p(90)": 6.957066799999998
+        },
+        "vus": {
+            "value": 2,
+            "min": 0,
+            "max": 188
+        },
+        "data_sent": {
+            "count": 6173022,
+            "rate": 57962.45921543734
+        },
+        "http_req_tls_handshaking": {
+            "avg": 0,
+            "min": 0,
+            "med": 0,
+            "max": 0,
+            "p(90)": 0,
+            "p(95)": 0
+        },
+        "http_req_failed": {
+            "passes": 2793,
+            "fails": 77576,
+            "value": 0.03475220545235103
+        },
+        "http_req_duration{phase:after,kind:hit}": {
+            "med": 1.315125,
+            "max": 92.166823,
+            "p(90)": 2.3141356,
+            "p(95)": 3.4671865999999922,
+            "avg": 1.8508676502059107,
+            "min": 0.480934,
+            "thresholds": {
+                "p(95)<1000000": false
+            }
+        },
+        "http_req_failed{phase:outage}": {
+            "passes": 2367,
+            "fails": 21601,
+            "thresholds": {
+                "rate<=1": false
+            },
+            "value": 0.09875667556742324
+        },
+        "vus_max": {
+            "min": 200,
+            "max": 208,
+            "value": 208
+        },
+        "http_req_failed{phase:after}": {
+            "passes": 226,
+            "fails": 27884,
+            "thresholds": {
+                "rate<=1": false
+            },
+            "value": 0.008039843472073996
+        },
+        "http_req_failed{phase:before,kind:hit}": {
+            "passes": 0,
+            "fails": 25121,
+            "thresholds": {
+                "rate<=1": false
+            },
+            "value": 0
+        },
+        "http_req_duration{phase:outage}": {
+            "med": 1.6661275,
+            "max": 2181.949909,
+            "p(90)": 63.60378149999978,
+            "p(95)": 2006.9502581,
+            "avg": 200.53647452820329,
+            "min": 0.565529,
+            "thresholds": {
+                "p(95)<1000000": false
+            }
+        },
+        "http_req_blocked": {
+            "med": 0.008553,
+            "max": 25.731924,
+            "p(90)": 0.013664,
+            "p(95)": 0.025987,
+            "avg": 0.03159690873346718,
+            "min": 0.002137
+        },
+        "http_req_waiting": {
+            "min": 0.434765,
+            "med": 1.536667,
+            "max": 2181.613384,
+            "p(90)": 6.8572606,
+            "p(95)": 21.754578199999848,
+            "avg": 70.60435952507801
+        },
+        "http_req_failed{phase:after,kind:hit}": {
+            "passes": 0,
+            "fails": 25252,
+            "thresholds": {
+                "rate<=1": false
+            },
+            "value": 0
+        },
+        "http_req_connecting": {
+            "avg": 0.015818512983861964,
+            "min": 0,
+            "med": 0,
+            "max": 15.30412,
+            "p(90)": 0,
+            "p(95)": 0
+        },
+        "iterations": {
+            "count": 79969,
+            "rate": 750.8801849401004
+        },
+        "http_req_receiving": {
+            "avg": 0.10889652602371486,
+            "min": 0.016869,
+            "med": 0.090066,
+            "max": 16.926971,
+            "p(90)": 0.1552374,
+            "p(95)": 0.19654439999999984
+        },
+        "redirects_ok": {
+            "count": 71942,
+            "rate": 675.5095382580838
+        },
+        "http_reqs": {
+            "count": 80369,
+            "rate": 754.6360412591246
+        },
+        "http_req_duration{phase:outage,kind:hit}": {
+            "max": 158.150761,
+            "p(90)": 3.639948400000001,
+            "p(95)": 8.324972599999988,
+            "avg": 2.7179926861236074,
+            "min": 0.565529,
+            "med": 1.577936,
+            "thresholds": {
+                "p(95)<1000000": false
+            }
+        },
+        "http_req_failed{phase:outage,kind:hit}": {
+            "passes": 0,
+            "fails": 21569,
+            "thresholds": {
+                "rate<=1": false
+            },
+            "value": 0
+        },
+        "data_received": {
+            "rate": 260464.94559548955,
+            "count": 27739607
+        },
+        "http_req_duration{phase:before,kind:hit}": {
+            "avg": 3.9731340559293282,
+            "min": 0.540911,
+            "med": 1.939221,
+            "max": 317.346071,
+            "p(90)": 6.529429,
+            "p(95)": 12.617053,
+            "thresholds": {
+                "p(95)<1000000": false
+            }
+        },
+        "http_req_duration{phase:before}": {
+            "max": 1293.775486,
+            "p(90)": 7.412243,
+            "p(95)": 13.663781499999999,
+            "avg": 6.701736441934612,
+            "min": 0.540911,
+            "med": 2.108531,
+            "thresholds": {
+                "p(95)<1000000": false
+            }
+        },
+        "http_req_duration{expected_response:true}": {
+            "p(90)": 4.8637809999999995,
+            "p(95)": 9.49179,
+            "avg": 6.188923071349387,
+            "min": 0.480934,
+            "med": 1.6171715,
+            "max": 2023.249874
+        }
+    },
+    "setup_data": {
+        "codes": [
+            "mEqnpd1LGV",
+            "3AqApv9p79",
+            "Mzql4l1VqA",
+            "VJqKbWpx7Y",
+            "lVq6OxQg84",
+            "lkqY4Vd67o",
+            "zEGZVj3MGr",
+            "WN8Lgvp4qV",
+            "KoqzAErE7b",
+            "JN8b391XG0",
+            "xv8MeLp482",
+            "yV80nRQ67E",
+            "03GpkM1m8L",
+            "wo7XWy21GV",
+            "ZX8QMlRb86",
+            "ro8dZr1l7e",
+            "v4795kQO7m",
+            "PLq1mv2oqV",
+            "jM73NvQzGx",
+            "an8DRZ4g7Z",
+            "ZbqNzJp5qL",
+            "5Z8vkx1dGp",
+            "ovGVdjpOq9",
+            "VaGaed12Gm",
+            "1QG4krQb8O",
+            "YV82NvRD8j",
+            "QRGRB5p0Gd",
+            "RpqoLl118x",
+            "OlqrMpvl7e",
+            "aVGwxg1Q7Z",
+            "4Xqxle12qk",
+            "DKqgdgNW8v",
+            "z17eKw1x80",
+            "xKGk9O1oqr",
+            "Wg8ENjQPGd",
+            "4VqObNpB7y",
+            "bnqBJyD9qz",
+            "Owq5Ew25qM",
+            "1r8mv3V1G0",
+            "W5qWNjap7n",
+            "OlqrMpv37e",
+            "aVGwxg1l7Z",
+            "4Xqxle1oqk",
+            "DKqgdgN38v",
+            "z17eKwkN80",
+            "xKGk9OW9qr",
+            "Wg8ENjwkGd",
+            "4VqObNWz7y",
+            "bnqBJy4aqz",
+            "Owq5Ew4JqM",
+            "1r8mv3jnG0",
+            "W5qWNjKV7n",
+            "MVGP49P9Gk",
+            "d38jlEmY7N",
+            "ALGJaWEo8p",
+            "mlGyekb5Gk",
+            "mEqnpdJBGV",
+            "3AqApv4M79",
+            "Mzql4lPWqA",
+            "VJqKbWOr7Y",
+            "lVq6Ox4e84",
+            "lkqY4VYw7o",
+            "zEGZVjZrGr",
+            "WN8LgvBWqV",
+            "KoqzAEMj7b",
+            "JN8b39xWG0",
+            "xv8MeL5382",
+            "yV80nR497E",
+            "03GpkMne8L",
+            "wo7XWy6xGV",
+            "ZX8QMlj086",
+            "ro8dZre17e",
+            "v4795k447m",
+            "PLq1mv4EqV",
+            "jM73NvRmGx",
+            "an8DRZro7Z",
+            "ZbqNzJmWqL",
+            "5Z8vkxZRGp",
+            "ovGVdjlXq9",
+            "VaGaedwMGm",
+            "1QG4kr4o8O",
+            "YV82Nv4E8j",
+            "QRGRB5JEGd",
+            "RpqoLlyj8x",
+            "OlqrMpl37e",
+            "aVGwxgol7Z",
+            "4Xqxlezoqk",
+            "DKqgdgO38v",
+            "z17eKwDN80",
+            "xKGk9OQ9qr",
+            "Wg8ENjMkGd",
+            "4VqObNOz7y",
+            "bnqBJyLaqz",
+            "Owq5EwmJqM",
+            "1r8mv3QnG0",
+            "W5qWNjyV7n",
+            "MVGP49B9Gk",
+            "d38jlEVY7N",
+            "ALGJaWxo8p",
+            "mlGyek35Gk",
+            "mEqnpd4BGV",
+            "3AqApvZM79",
+            "Mzql4lQWqA",
+            "VJqKbWgr7Y",
+            "lVq6OxWe84",
+            "lkqY4VAw7o",
+            "zEGZVjlrGr",
+            "WN8LgveWqV",
+            "KoqzAE3j7b",
+            "JN8b39MWG0",
+            "xv8MeLk382",
+            "yV80nRk97E",
+            "03GpkMQe8L",
+            "wo7XWynxGV",
+            "ZX8QMl5086",
+            "ro8dZro17e",
+            "v4795kJ47m",
+            "PLq1mvEEqV",
+            "jM73NvBmGx",
+            "an8DRZbo7Z",
+            "ZbqNzJEWqL",
+            "5Z8vkxQRGp",
+            "ovGVdjJXq9",
+            "VaGaedbMGm",
+            "1QG4kr5o8O",
+            "YV82NvOE8j",
+            "QRGRB5mEGd",
+            "RpqoLlvj8x",
+            "OlqrMpQ37e",
+            "aVGwxgQl7Z",
+            "4XqxleQoqk",
+            "DKqgdgQ38v",
+            "z17eKw2N80",
+            "xKGk9O29qr",
+            "Wg8ENjpkGd",
+            "4VqObNvz7y",
+            "bnqBJybaqz",
+            "Owq5EwPJqM",
+            "1r8mv32nG0",
+            "W5qWNjDV7n",
+            "OlqrMp2p7e",
+            "aVGwxg2Z7Z",
+            "4Xqxle2kqk",
+            "DKqgdg248v",
+            "z17eKw2V80",
+            "xKGk9O2Jqr",
+            "Wg8ENjp6Gd",
+            "4VqObNve7y",
+            "bnqBJybYqz",
+            "Owq5EwPnqM",
+            "1r8mv32YG0",
+            "W5qWNjDz7n",
+            "MVGP49DWGk",
+            "d38jlE2K7N",
+            "ALGJaWD48p",
+            "mlGyek2AGk",
+            "mEqnpd2xGV",
+            "3AqApvzN79",
+            "Mzql4l2JqA",
+            "VJqKbW4p7Y",
+            "lVq6Oxj484",
+            "lkqY4VDA7o",
+            "zEGZVjDDGr",
+            "WN8LgvDyqV",
+            "KoqzAE2L7b",
+            "JN8b39DRG0",
+            "xv8MeLD682",
+            "yV80nROP7E",
+            "03GpkM2E8L",
+            "wo7XWyROGV",
+            "ZX8QMlDk86",
+            "ro8dZrDx7e",
+            "v4795knA7m",
+            "PLq1mvBQqV",
+            "jM73Nvm4Gx",
+            "an8DRZ0O7Z",
+            "ZbqNzJAkqL",
+            "5Z8vkxMkGp",
+            "ovGVdjbNq9",
+            "VaGaedkKGm",
+            "1QG4krZw8O",
+            "YV82Nv6X8j",
+            "QRGRB5YNGd",
+            "RpqoLlKW8x",
+            "OlqrMpZp7e",
+            "aVGwxg0Z7Z",
+            "4Xqxlepkqk",
+            "DKqgdgW48v",
+            "z17eKw5V80",
+            "xKGk9OyJqr",
+            "Wg8ENjB6Gd",
+            "4VqObNle7y",
+            "bnqBJykYqz",
+            "Owq5EwLnqM",
+            "1r8mv3AYG0",
+            "W5qWNjMz7n",
+            "MVGP49KWGk",
+            "d38jlEJK7N",
+            "ALGJaWj48p",
+            "mlGyekXAGk"
+        ]
+    }
+}

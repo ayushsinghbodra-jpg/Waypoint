@@ -66,6 +66,11 @@ public class GeneralExceptionHandler {
         return newResponse(e, HttpStatus.CONFLICT);
     }
 
+    @ExceptionHandler(EmailTakenException.class)
+    public ResponseEntity<?> handleEmailTaken(EmailTakenException e) {
+        return newResponse(e, HttpStatus.CONFLICT);
+    }
+
     @ExceptionHandler(UnauthorizedException.class)
     public ResponseEntity<?> handleUnauthorized(UnauthorizedException e) {
         return newResponse(e, HttpStatus.UNAUTHORIZED);

@@ -17,7 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * the real client address from X-Forwarded-For is used for rate limiting.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "short-server.rate-limit.api.capacity=3",
+        "short-server.rate-limit.read.capacity=3",
         "server.forward-headers-strategy=native",
         "server.tomcat.remoteip.internal-proxies=127\\.0\\.0\\.1",
 })

@@ -20,6 +20,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 
 import java.io.IOException;
+import java.util.Optional;
+import java.util.function.Predicate;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.ConcurrentHashMap;
@@ -46,10 +48,10 @@ public class RateLimitFilter extends HttpFilter {
     private final int capacity;
     private final Duration window;
     private final Counter rejected;
-    private final Counter backendErrors;
     private final String name;
     private final BucketConfiguration configuration;
     private final DistributedBuckets distributed;
+    private final Predicate<HttpServletRequest> appliesTo;
 
     // Map holds our own wrapper (BucketEntry), NOT a raw Bucket — BucketEntry
     // does not implement the Bucket interface, it just carries one plus a
@@ -72,6 +74,13 @@ public class RateLimitFilter extends HttpFilter {
      */
     public RateLimitFilter(String name, int capacity, Duration window, MeterRegistry registry,
                            DistributedBuckets distributed) {
+        this(name, capacity, window, registry, distributed, request -> true);
+    }
+
+    /** @param appliesTo which of the requests that reach this filter are counted (the others pass untouched) */
+    public RateLimitFilter(String name, int capacity, Duration window, MeterRegistry registry,
+                           DistributedBuckets distributed, Predicate<HttpServletRequest> appliesTo) {
+        this.appliesTo = appliesTo;
         if (capacity < 1 || window.isZero() || window.isNegative()) {
             throw new IllegalArgumentException("capacity and window must be positive");
         }
@@ -81,9 +90,6 @@ public class RateLimitFilter extends HttpFilter {
         this.distributed = distributed;
         this.configuration = BucketConfiguration.builder()
                 .addLimit(Bandwidth.classic(capacity, Refill.greedy(capacity, window))).build();
-        this.backendErrors = Counter.builder("waypoint.ratelimit.backend.errors")
-                .description("Redis failures in the distributed rate limiter (the local limiter is used instead)")
-                .tag("limiter", name).register(registry);
         this.rejected = Counter.builder("waypoint.ratelimit.rejected")
                 .description("Requests rejected with 429 by the rate limiter")
                 .tag("limiter", name)
@@ -94,6 +100,10 @@ public class RateLimitFilter extends HttpFilter {
     protected void doFilter(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws IOException, ServletException {
 
+        if (!appliesTo.test(request)) {
+            chain.doFilter(request, response);
+            return;
+        }
         maybeSweepStaleBuckets();
 
         ConsumptionProbe probe = consume(request.getRemoteAddr());
@@ -109,14 +119,9 @@ public class RateLimitFilter extends HttpFilter {
 
     private ConsumptionProbe consume(String client) {
         if (distributed != null) {
-            Bucket remote = distributed.bucket("rl:" + name + ":" + client, configuration).orElse(null);
-            if (remote != null) {
-                try {
-                    return remote.tryConsumeAndReturnRemaining(1);
-                } catch (RuntimeException e) {
-                    backendErrors.increment();
-                    distributed.reportFailure(e);
-                }
+            Optional<ConsumptionProbe> shared = distributed.tryConsume("rl:" + name + ":" + client, configuration);
+            if (shared.isPresent()) {
+                return shared.get();
             }
         }
         BucketEntry entry = buckets.computeIfAbsent(client, k -> new BucketEntry(newBucket()));

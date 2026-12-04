@@ -35,6 +35,11 @@ network is named after the compose project (`<project>_default`; use `-p` to cha
 5432/6379/8080 are taken on your machine, set `POSTGRES_HOST_PORT`, `REDIS_HOST_PORT` and
 `APP_HOST_PORT`.
 
+## Chaos experiments
+
+`chaos.js` and `chaos/run_chaos.py` break Redis or Postgres under steady load and measure what happens. Method, results and the three defects they found:
+[`docs/CHAOS.md`](../../docs/CHAOS.md).
+
 ## Results (2026-12-01)
 
 Raw k6 output (`*.txt`, `*.json`) and the machine description are in [`results/`](results/).

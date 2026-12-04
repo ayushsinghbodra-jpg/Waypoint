@@ -17,7 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Tomcat because MockMvc bypasses the container's remote-address handling.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "short-server.rate-limit.api.capacity=3",
+        "short-server.rate-limit.read.capacity=3",
         "short-server.rate-limit.redirect.capacity=3",
 })
 class RateLimitUntrustedProxyIntegrationTest extends AbstractIntegrationTest {

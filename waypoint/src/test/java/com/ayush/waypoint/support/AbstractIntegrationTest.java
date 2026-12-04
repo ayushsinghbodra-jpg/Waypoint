@@ -68,7 +68,7 @@ public abstract class AbstractIntegrationTest {
 
     @BeforeEach
     void resetState() {
-        jdbc.execute("TRUNCATE TABLE short_url, owner");
+        jdbc.execute("TRUNCATE TABLE short_url, owner, link_daily_clicks, owner_session");
         try (var connection = redisConnectionFactory.getConnection()) {
             connection.serverCommands().flushAll();
         }

@@ -16,10 +16,13 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:-password}
       REDIS_HOST: redis
       REDIS_PORT: 6379
-      BASE_URL: http://localhost:8080/
+      BASE_URL: ${BASE_URL:-http://localhost:8080/}
       HASH_ID_SALT: ${HASH_ID_SALT}
       # One JSON object per log line, with the request id as a field.
       LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
+      # Send every trace to Jaeger (production uses a lower sampling rate).
+      OTLP_TRACES_ENDPOINT: http://jaeger:4318/v1/traces
+      TRACING_SAMPLE_RATE: "1.0"
     depends_on:
       postgres:
         condition: service_healthy
@@ -57,12 +60,20 @@ services:
       retries: 5
     restart: unless-stopped
 
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    container_name: waypoint-jaeger
+    ports:
+      - "${JAEGER_UI_HOST_PORT:-16686}:16686"
+    restart: unless-stopped
+
   prometheus:
     image: prom/prometheus:v3.5.0
     container_name: waypoint-prometheus
     command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=7d"]
     volumes:
       - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/prometheus/rules:/etc/prometheus/rules:ro
       - waypoint-prometheus-data:/prometheus
     ports:
       - "${PROMETHEUS_HOST_PORT:-9090}:9090"

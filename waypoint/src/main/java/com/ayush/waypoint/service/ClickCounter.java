@@ -1,9 +1,12 @@
 package com.ayush.waypoint.service;
 
 import com.ayush.waypoint.config.ConfigProperty;
+import com.ayush.waypoint.repository.LinkStatsRepository;
 import com.ayush.waypoint.repository.ShortUrlRepository;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationRegistry;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -18,7 +21,11 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Duration;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -58,15 +65,25 @@ public class ClickCounter {
     private final boolean buffered;
     private final Counter flushedClicks;
     private final Counter fallbacks;
+    private final Counter flushFailures;
+    private final ObservationRegistry observations;
+    private final RedisAvailability availability;
+    private final LinkStatsRepository stats;
 
     public ClickCounter(StringRedisTemplate redis, ShortUrlRepository repository,
-                        PlatformTransactionManager transactionManager, ConfigProperty config, MeterRegistry registry) {
+                        PlatformTransactionManager transactionManager, ConfigProperty config, MeterRegistry registry,
+                        ObservationRegistry observations, RedisAvailability availability, LinkStatsRepository stats) {
+        this.stats = stats;
+        this.observations = observations;
+        this.availability = availability;
         this.redis = redis;
         this.repository = repository;
         this.transactions = new TransactionTemplate(transactionManager);
         this.buffered = config.getClicks().isBuffered();
         this.flushedClicks = Counter.builder("waypoint.clicks.flushed")
                 .description("Clicks written from the Redis buffer to the database").register(registry);
+        this.flushFailures = Counter.builder("waypoint.clicks.flush.failures")
+                .description("Scheduled click flushes that failed (they are retried on the next run)").register(registry);
         this.fallbacks = Counter.builder("waypoint.clicks.fallback")
                 .description("Clicks written straight to the database because Redis was unavailable").register(registry);
     }
@@ -74,25 +91,77 @@ public class ClickCounter {
     /** Records one click for a link. Never throws because of Redis. */
     public void record(long linkId) {
         if (!buffered) {
-            repository.incrementCount(linkId);
+            recordDirect(linkId);
+            return;
+        }
+        if (!availability.allow()) {
+            fallbacks.increment();
+            recordDirect(linkId);
             return;
         }
         try {
-            redis.opsForHash().increment(PENDING, Long.toString(linkId), 1L);
+            redis.opsForHash().increment(PENDING, field(linkId, today()), 1L);
+            availability.success();
         } catch (DataAccessException e) {
+            availability.failure();
             fallbacks.increment();
-            log.warn("Click buffer unavailable, writing straight to the database: {}", e.getMessage());
-            repository.incrementCount(linkId);
+            log.debug("Click buffer unavailable, writing straight to the database: {}", e.getMessage());
+            recordDirect(linkId);
         }
+    }
+
+    /** Writes a click straight to the database: the total and today's count, in one transaction. */
+    private void recordDirect(long linkId) {
+        LocalDate day = today();
+        transactions.executeWithoutResult(status -> {
+            repository.incrementCount(linkId);
+            stats.addDaily(linkId, day, 1);
+        });
+    }
+
+    /** Buffer field: {@code <linkId>:<yyyyMMdd>} (UTC day of the click). Older entries are just {@code <linkId>}. */
+    static String field(long linkId, LocalDate day) {
+        return linkId + ":" + day.format(DateTimeFormatter.BASIC_ISO_DATE);
+    }
+
+    private static LocalDate today() {
+        return LocalDate.now(ZoneOffset.UTC);
     }
 
     /** Clicks recorded but not yet flushed to the database (0 if Redis cannot be read). */
     public long pending(long linkId) {
+        return pendingByDay(linkId).values().stream().mapToLong(Long::longValue).sum();
+    }
+
+    /** Unflushed clicks for a link, by UTC day (today and yesterday: anything older has long been flushed). */
+    public Map<LocalDate, Long> pendingByDay(long linkId) {
+        Map<LocalDate, Long> byDay = new LinkedHashMap<>();
+        if (!availability.allow()) {
+            return byDay;
+        }
+        LocalDate today = today();
+        LocalDate yesterday = today.minusDays(1);
         try {
-            Object value = redis.opsForHash().get(PENDING, Long.toString(linkId));
-            return value == null ? 0L : Long.parseLong(value.toString());
-        } catch (DataAccessException | NumberFormatException e) {
-            return 0L;
+            List<Object> values = redis.opsForHash().multiGet(PENDING,
+                    List.of(field(linkId, yesterday), field(linkId, today), Long.toString(linkId)));
+            availability.success();
+            addPending(byDay, yesterday, values.get(0));
+            addPending(byDay, today, values.get(1));
+            addPending(byDay, today, values.get(2));         // entries written before days were tracked
+        } catch (DataAccessException e) {
+            availability.failure();
+        }
+        return byDay;
+    }
+
+    private static void addPending(Map<LocalDate, Long> byDay, LocalDate day, Object value) {
+        if (value == null) {
+            return;
+        }
+        try {
+            byDay.merge(day, Long.parseLong(value.toString()), Long::sum);
+        } catch (NumberFormatException ignored) {
+            // a malformed entry is not worth failing a stats request for
         }
     }
 
@@ -102,6 +171,7 @@ public class ClickCounter {
         try {
             flush();
         } catch (RuntimeException e) {
+            flushFailures.increment();
             log.warn("Click flush failed; it will be retried on the next run: {}", e.getMessage());
         }
     }
@@ -117,8 +187,32 @@ public class ClickCounter {
 
     /** Moves buffered clicks into the database. Returns how many clicks were applied. */
     public long flush() {
+        Observation observation = Observation.createNotStarted("waypoint.clicks.flush", observations).start();
+        try (Observation.Scope ignored = observation.openScope()) {
+            long applied = doFlush();
+            observation.highCardinalityKeyValue("clicks.applied", Long.toString(applied));
+            return applied;
+        } catch (RuntimeException e) {
+            observation.error(e);
+            throw e;
+        } finally {
+            observation.stop();
+        }
+    }
+
+    private long doFlush() {
+        if (!availability.allow()) {
+            return 0L; // Redis is known to be down; the buffer is retried once it is back
+        }
         String token = UUID.randomUUID().toString();
-        Boolean locked = redis.opsForValue().setIfAbsent(LOCK, token, LOCK_TTL);
+        Boolean locked;
+        try {
+            locked = redis.opsForValue().setIfAbsent(LOCK, token, LOCK_TTL);
+            availability.success(); // this first call is what reports the half-open probe's result
+        } catch (DataAccessException e) {
+            availability.failure();
+            throw e;
+        }
         if (!Boolean.TRUE.equals(locked)) {
             return 0L; // another replica is flushing
         }
@@ -154,8 +248,13 @@ public class ClickCounter {
                 long sum = 0;
                 for (Map.Entry<Object, Object> e : entries.entrySet()) {
                     long clicks = Long.parseLong(e.getValue().toString());
+                    String[] parts = e.getKey().toString().split(":", 2);
+                    long linkId = Long.parseLong(parts[0]);
+                    LocalDate day = parts.length == 2
+                            ? LocalDate.parse(parts[1], DateTimeFormatter.BASIC_ISO_DATE) : today();
                     // 0 rows updated means the link was deleted meanwhile; its clicks are simply dropped
-                    repository.addClicks(Long.parseLong(e.getKey().toString()), clicks);
+                    repository.addClicks(linkId, clicks);
+                    stats.addDaily(linkId, day, clicks);
                     sum += clicks;
                 }
                 return sum;

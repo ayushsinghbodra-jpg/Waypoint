@@ -6,14 +6,20 @@ import com.ayush.waypoint.exception.ForbiddenException;
 import com.ayush.waypoint.exception.NotFoundException;
 import com.ayush.waypoint.repository.ShortUrlRepository;
 import com.ayush.waypoint.utils.UrlShortUtil;
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
+import java.util.Locale;
 import java.util.regex.Pattern;
 
 @Service
@@ -38,13 +44,19 @@ public class ShortUrlService {
     public record CreateCommand(String url, String alias, Instant expiresAt, boolean oneTime, Long ownerId) {
     }
 
+    /** Headline numbers for an owner's dashboard. */
+    public record Summary(long totalLinks, long totalClicks, long activeLinks, long expiredLinks) {
+    }
+
     private final ShortUrlRepository repository;
     private final TransactionTemplate transactions;
     private final LinkCache cache;
     private final UrlShortUtil urlShortUtil;
+    private final ObservationRegistry observations;
 
     public ShortUrlService(ShortUrlRepository repository, PlatformTransactionManager transactionManager,
-                           LinkCache cache, UrlShortUtil urlShortUtil) {
+                           LinkCache cache, UrlShortUtil urlShortUtil, ObservationRegistry observations) {
+        this.observations = observations;
         this.repository = repository;
         this.transactions = new TransactionTemplate(transactionManager);
         this.cache = cache;
@@ -85,12 +97,32 @@ public class ShortUrlService {
 
     /** Follows a code: cache first, then the database. Expired and used-up links are GONE, not NOT_FOUND. */
     public Resolution resolve(String code) {
+        Observation observation = Observation.createNotStarted("waypoint.resolve", observations)
+                .contextualName("resolve link")
+                .highCardinalityKeyValue("link.code", String.valueOf(code))
+                .start();
+        try (Observation.Scope ignored = observation.openScope()) {
+            Resolution resolution = doResolve(code, observation);
+            observation.lowCardinalityKeyValue("outcome", resolution.status().name().toLowerCase());
+            return resolution;
+        } catch (RuntimeException e) {
+            observation.error(e);
+            throw e;
+        } finally {
+            observation.stop();
+        }
+    }
+
+    /** {@code source} on the span says where the answer came from: none (rejected early), cache, or database. */
+    private Resolution doResolve(String code, Observation observation) {
+        observation.lowCardinalityKeyValue("source", "none");
         if (code == null || !CODE.matcher(code).matches()) {
             return Resolution.NOT_FOUND; // cannot be a code we issued; do not touch Redis or the database
         }
         Instant now = Instant.now();
 
         LinkCache.Lookup lookup = cache.lookup(code);
+        observation.lowCardinalityKeyValue("source", lookup.kind() == LinkCache.Lookup.Kind.MISS ? "database" : "cache");
         if (lookup.kind() == LinkCache.Lookup.Kind.KNOWN_MISSING) {
             return Resolution.NOT_FOUND;
         }
@@ -136,5 +168,60 @@ public class ShortUrlService {
         }
         transactions.executeWithoutResult(status -> repository.deleteById(link.getId()));
         cache.evict(code);
+    }
+
+    /** One page of an owner's links, newest first, optionally filtered by a search text (matches code or URL). */
+    public Page<ShortUrl> list(Long ownerId, String query, int page, int size) {
+        PageRequest request = PageRequest.of(Math.max(0, page), Math.max(1, Math.min(50, size)),
+                Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "id")));
+        return repository.search(ownerId, likePattern(query), request);
+    }
+
+    /** Lower-cased LIKE pattern with the user's own %, _ and \ taken literally. */
+    static String likePattern(String query) {
+        if (query == null || query.isBlank()) {
+            return "%";
+        }
+        String escaped = query.trim().toLowerCase(Locale.ROOT)
+                .replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+        return "%" + escaped + "%";
+    }
+
+    public Summary summary(Long ownerId) {
+        Instant now = Instant.now();
+        return new Summary(repository.countByOwnerId(ownerId), repository.totalClicks(ownerId),
+                repository.countActive(ownerId, now), repository.countExpired(ownerId, now));
+    }
+
+    /**
+     * Changes where a link points and/or when it expires. The owner only. Setting a future expiry on an
+     * expired link brings it back to life. The code never changes.
+     */
+    public ShortUrl update(String code, Long requesterOwnerId, String newUrl, Instant newExpiry, boolean clearExpiry) {
+        ShortUrl link = getByCode(code);
+        if (link.getOwnerId() == null || !link.getOwnerId().equals(requesterOwnerId)) {
+            throw new ForbiddenException("You do not own this link");
+        }
+        if (newUrl != null) {
+            link.changeTarget(newUrl);
+        }
+        if (clearExpiry) {
+            link.changeExpiry(null);
+        } else if (newExpiry != null) {
+            link.changeExpiry(newExpiry);
+        }
+        ShortUrl saved = transactions.execute(status -> repository.save(link));
+        cache.evict(code);
+        return saved;
+    }
+
+    /** Why an alias cannot be used, or null if it is free. Used by the form for live feedback. */
+    public String aliasProblem(String alias) {
+        try {
+            AliasPolicy.validate(alias);
+        } catch (IllegalArgumentException e) {
+            return e.getMessage();
+        }
+        return repository.existsByCode(alias) ? "Alias is already taken" : null;
     }
 }

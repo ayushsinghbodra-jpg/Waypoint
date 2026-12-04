@@ -29,6 +29,12 @@ class ClickCounterIntegrationTest extends AbstractIntegrationTest {
     private StringRedisTemplate redis;
     @Autowired
     private PlatformTransactionManager transactionManager;
+    @Autowired
+    private com.ayush.waypoint.repository.LinkStatsRepository stats;
+
+    private static SimpleMeterRegistry registryFor() {
+        return new SimpleMeterRegistry();
+    }
 
     private long newLink() {
         return shortUrlService.create(new CreateCommand("https://example.com/clicks", null, null, false, null)).getId();
@@ -146,7 +152,7 @@ class ClickCounterIntegrationTest extends AbstractIntegrationTest {
         try {
             StringRedisTemplate broken = new StringRedisTemplate(deadRedis);
             SimpleMeterRegistry registry = new SimpleMeterRegistry();
-            ClickCounter degraded = new ClickCounter(broken, repository, transactionManager, new ConfigProperty(), registry);
+            ClickCounter degraded = new ClickCounter(broken, repository, transactionManager, new ConfigProperty(), registry, io.micrometer.observation.ObservationRegistry.NOOP, new RedisAvailability(registryFor()), stats);
 
             degraded.record(id);
             degraded.record(id);
@@ -159,11 +165,32 @@ class ClickCounterIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void aFailingFlushIsCountedOnceThenSkippedWhileTheCircuitIsOpen() {
+        LettuceConnectionFactory deadRedis = new LettuceConnectionFactory("127.0.0.1", 1);
+        deadRedis.afterPropertiesSet();
+        try {
+            SimpleMeterRegistry registry = new SimpleMeterRegistry();
+            RedisAvailability availability = new RedisAvailability(registry);
+            ClickCounter degraded = new ClickCounter(new StringRedisTemplate(deadRedis), repository,
+                    transactionManager, new ConfigProperty(), registry, io.micrometer.observation.ObservationRegistry.NOOP, availability, stats);
+
+            degraded.scheduledFlush(); // the probe: fails, opens the circuit
+            degraded.scheduledFlush(); // skipped: Redis is known to be down, nothing to retry yet
+            degraded.scheduledFlush();
+
+            assertThat(registry.get("waypoint.clicks.flush.failures").counter().count()).isEqualTo(1.0);
+            assertThat(availability.isOpen()).isTrue();
+        } finally {
+            deadRedis.destroy();
+        }
+    }
+
+    @Test
     void unbufferedModeWritesEachClickStraightToTheDatabase() {
         long id = newLink();
         ConfigProperty config = new ConfigProperty();
         config.getClicks().setBuffered(false);
-        ClickCounter direct = new ClickCounter(redis, repository, transactionManager, config, new SimpleMeterRegistry());
+        ClickCounter direct = new ClickCounter(redis, repository, transactionManager, config, new SimpleMeterRegistry(), io.micrometer.observation.ObservationRegistry.NOOP, new RedisAvailability(registryFor()), stats);
 
         direct.record(id);
         direct.record(id);

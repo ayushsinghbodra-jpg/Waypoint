@@ -26,7 +26,7 @@ class DistributedRateLimitIntegrationTest extends AbstractIntegrationTest {
     }
 
     private static DistributedBuckets bucketsAt(String host, int port) {
-        return new DistributedBuckets(RedisClient.create(RedisURI.create(host, port)), Duration.ofMinutes(5));
+        return new DistributedBuckets(RedisClient.create(RedisURI.create(host, port)), Duration.ofMinutes(5), new SimpleMeterRegistry());
     }
 
     @Test
@@ -45,6 +45,43 @@ class DistributedRateLimitIntegrationTest extends AbstractIntegrationTest {
             assertThat(hit(replicaB, "198.51.100.1")).isEqualTo(429);
 
             assertThat(hit(replicaB, "198.51.100.2")).as("other clients are unaffected").isEqualTo(200);
+        }
+    }
+
+    @Test
+    void manyThreadsHammeringOneBucketNeverStallTheCallers() throws Exception {
+        // The failure chaos testing found: one client, one bucket key, hundreds of concurrent requests.
+        try (DistributedBuckets shared = bucketsAt(redisHost(), redisPort())) {
+            RateLimitFilter filter = new RateLimitFilter("hot", 1_000_000, Duration.ofMinutes(1), new SimpleMeterRegistry(), shared);
+            int threads = 200;
+            int callsEach = 100;
+            java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(threads);
+            java.util.concurrent.atomic.AtomicInteger rejected = new java.util.concurrent.atomic.AtomicInteger();
+            try {
+                long start = System.nanoTime();
+                java.util.List<java.util.concurrent.Future<?>> work = new java.util.ArrayList<>();
+                for (int t = 0; t < threads; t++) {
+                    work.add(pool.submit(() -> {
+                        for (int i = 0; i < callsEach; i++) {
+                            try {
+                                if (hit(filter, "198.51.100.77") != 200) {
+                                    rejected.incrementAndGet();
+                                }
+                            } catch (Exception e) {
+                                throw new RuntimeException(e);
+                            }
+                        }
+                    }));
+                }
+                for (java.util.concurrent.Future<?> f : work) {
+                    f.get(60, java.util.concurrent.TimeUnit.SECONDS);
+                }
+                long seconds = Duration.ofNanos(System.nanoTime() - start).toSeconds();
+                assertThat(rejected.get()).as("limit is a million, so nothing may be rejected").isZero();
+                assertThat(seconds).as("20,000 checks from 200 threads finish promptly").isLessThan(30L);
+            } finally {
+                pool.shutdownNow();
+            }
         }
     }
 

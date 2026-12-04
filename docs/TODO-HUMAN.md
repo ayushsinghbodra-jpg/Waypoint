@@ -37,6 +37,26 @@ the work lives on the local branch `hardening` (commits are listed with `git log
   with a regression test; a zero-downtime-style schema migration that preserved existing links (tested); buffered counters that stayed exact under load;
   and a benchmark that showed buffering is not a free win (decisive for hot links, no gain for spread traffic).
 
+## 4b. Alerting, tracing and chaos follow-ups
+- **Alert delivery:** Prometheus evaluates the rules in `waypoint/infra/prometheus/rules/slo.yml`, but nothing routes them anywhere. Add Alertmanager with a receiver you own (Slack webhook, PagerDuty, email); that needs your credentials.
+- **Tune the SLOs:** 99.9% availability / 99% under 100 ms are reasonable starting points, not measured facts about your traffic. Re-check after a few weeks of real data, and decide the real retention (Prometheus here keeps 7-15 days; a 30-day SLO report needs more).
+- **External probe:** nothing checks the service from outside (DNS, TLS, the proxy). A blackbox exporter or a hosted uptime check would.
+- **Durable traces:** Jaeger keeps traces in memory and loses them on restart. Swap in Tempo or Elasticsearch if you want history.
+- **Alert latency:** `WaypointRedisDegraded` fired about 43 s after the fault in the chaos run. Decide whether that is acceptable for a page.
+- **Untested chaos cases:** Redis AOF recovery after a kill (the production compose enables it, but the experiment used the dev Redis without it), several real app instances, slow-but-alive dependencies, network loss. See "Not covered" in `docs/CHAOS.md`.
+- The loadtest `results/` folder now also holds large raw files (a 1 MB thread dump, chaos JSON). Keep or delete as you prefer; they are only evidence.
+
+## 4c. The website and accounts
+- **Decide what accounts should become.** Today: email + password, 14-day sessions, no email verification, no password reset, no 2FA, no account deletion, no change of email or password. For anything public you almost certainly want at least email verification and a password reset, which need an email provider (your account and credentials).
+- **Registration is open** and says when an email is taken. Decide whether that is acceptable, or whether sign-up needs an invite or a confirmation step.
+- **Have a Hindi speaker check the Devanagari.** I added short Hindi phrases (नमस्ते, सुप्रभात, शुभ संध्या, यह कैसे काम करता है, खूबियाँ, लिंक जाँचें, शुरू करें, आपका लिंक तैयार है, वापसी पर स्वागत है, खाता बनाएँ, यह पृष्ठ नहीं मिला, यह लिंक नहीं मिला, यह लिंक अब उपलब्ध नहीं है, स्थिति, सरल · सुरक्षित · तेज़). I am confident they are correct and natural, but I cannot ask a native speaker, and the tone (formal or friendly) is your call. A full Hindi translation with a language switch was not built.
+- **Fonts:** headings use a serif stack (Noto Serif, then Georgia and friends) and Devanagari uses Noto Sans Devanagari if the visitor's device has it. Nothing is downloaded (no web fonts), so on a device without those fonts the browser's own fallback is used and the look will differ a little. Bundling a font such as Noto Serif and Noto Sans Devanagari under `static/fonts/` would make it identical everywhere.
+- **The ornament is my interpretation** of toran, mandala, paisley and jali from a general sense of the motifs. If this is for a specific community, region or client, ask them whether the motifs and colours feel right (and not, say, generic or mixed up) before launch.
+- **Look at it yourself.** I checked the design from screenshots at 1280 and 390 pixels and with keyboard navigation, in Chromium only. Try Firefox and Safari, a real phone, and a screen reader; I did none of those.
+- **Copy and branding.** The wording, the name "Waypoint", the colours and the logo mark are my choices. Change them to yours. There are no Terms, Privacy or cookie pages (the site sets only the login cookie and a theme preference in local storage), which a public site usually needs.
+- **Run the browser test in CI:** there is an optional manual/label-triggered job (`e2e`), but it has never run on GitHub.
+- **Portfolio:** take your own screenshots (`SHOTS=… python3 waypoint/e2e/test_ui.py` writes a set) and a short screen recording of the dashboard.
+
 ## 5. Not done, on purpose
 - Per-click event stream (Redis Streams / Kafka), analytics endpoints and a charts page (the optional stretch goal).
 - Account system, API-key rotation.

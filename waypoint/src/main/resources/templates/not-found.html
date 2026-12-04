@@ -1,20 +1,20 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<html xmlns:th="http://www.thymeleaf.org" lang="en" data-theme="light">
 <head>
     <meta charset="UTF-8">
-    <title>Not Found - Waypoint</title>
-    <link rel="stylesheet" th:href="@{/css/style.css}">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Short URL not found · Waypoint</title>
+    <link rel="icon" href="/images/waypoint-logo.svg" type="image/svg+xml">
+    <link rel="stylesheet" th:href="@{/css/app.css}">
+    <script th:src="@{/js/theme-init.js}"></script>
 </head>
 <body>
-<main class="main">
-    <div style="text-align:center; padding: 150px 20px;">
-        <h1 style="font-size: 80px; color: #2acfcf;">404</h1>
-        <h2>Short URL not found</h2>
-        <p style="margin: 20px 0;">
-            This link doesn't exist or may have been removed.
-        </p>
-        <a href="/" class="btn btn-lg">Go Back Home</a>
-    </div>
+<main class="container notfound">
+    <div class="code404">404</div>
+    <h1>Short URL not found</h1>
+    <p class="hi-sub" lang="hi">यह लिंक नहीं मिला</p>
+    <p class="muted">This link doesn't exist, or it was deleted by its owner.</p>
+    <a class="btn btn-primary btn-lg" href="/">Go to Waypoint</a>
 </main>
 </body>
 </html>

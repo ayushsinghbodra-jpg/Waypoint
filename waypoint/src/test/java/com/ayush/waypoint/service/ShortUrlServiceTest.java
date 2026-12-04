@@ -43,7 +43,7 @@ class ShortUrlServiceTest {
     private final UrlShortUtil util = new UrlShortUtil("unit-test-salt");
 
     private ShortUrlService service() {
-        return new ShortUrlService(repository, transactionManager, cache, util);
+        return new ShortUrlService(repository, transactionManager, cache, util, io.micrometer.observation.ObservationRegistry.NOOP);
     }
 
     private static ShortUrl link(long id, String code, Instant expiresAt, boolean oneTime, Long ownerId) {

@@ -14,6 +14,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.view.RedirectView;
 
+import java.time.Duration;
+
 @Controller
 public class HomeController {
     private static final Logger log = LoggerFactory.getLogger(HomeController.class);
@@ -66,6 +68,9 @@ public class HomeController {
                     .description("Time to resolve a short code and answer the redirect")
                     .tag("outcome", outcome)
                     .publishPercentileHistogram()
+                    // exact bucket boundaries the latency SLO is computed from (see docs/SLO.md)
+                    .serviceLevelObjectives(Duration.ofMillis(50), Duration.ofMillis(100), Duration.ofMillis(250),
+                            Duration.ofMillis(500), Duration.ofSeconds(1))
                     .register(registry));
         }
     }
