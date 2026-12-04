@@ -1,0 +1,152 @@
+# Run with:  docker run --rm -v "$PWD/infra/prometheus:/p" --entrypoint promtool prom/prometheus:v3.5.0 test rules /p/tests/slo_test.yml
+# Counters are fed as "start+increment x steps"; one step = 30 s (the rule evaluation interval).
+rule_files:
+  - ../rules/slo.yml
+
+evaluation_interval: 30s
+
+tests:
+  # ---------------------------------------------------------------- availability
+  - name: healthy traffic raises no alert
+    interval: 30s
+    input_series:
+      - series: 'waypoint_redirect_seconds_count{outcome="found"}'
+        values: '0+300x240'            # 10 req/s
+      - series: 'waypoint_redirect_seconds_count{outcome="error"}'
+        values: '0+0x240'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: WaypointAvailabilityBudgetBurnFast
+        exp_alerts: []
+      - eval_time: 90m
+        alertname: WaypointAvailabilityBudgetBurnSlow
+        exp_alerts: []
+    promql_expr_test:
+      - expr: waypoint:redirect_error_ratio:rate5m
+        eval_time: 90m
+        exp_samples:
+          - labels: '{__name__="waypoint:redirect_error_ratio:rate5m"}'
+            value: 0
+
+  - name: 9% errors pages through the fast burn alert
+    interval: 30s
+    input_series:
+      - series: 'waypoint_redirect_seconds_count{outcome="found"}'
+        values: '0+270x240'            # 9 req/s ok
+      - series: 'waypoint_redirect_seconds_count{outcome="error"}'
+        values: '0+30x240'             # 1 req/s failing -> 10% error ratio
+    promql_expr_test:
+      - expr: ALERTS{alertname="WaypointAvailabilityBudgetBurnFast", alertstate="firing"}
+        eval_time: 90m
+        exp_samples:
+          - labels: 'ALERTS{alertname="WaypointAvailabilityBudgetBurnFast", alertstate="firing", severity="page", slo="availability"}'
+            value: 1
+
+  - name: a 0.8% error rate is a slow burn only (6x the budget, under the 14.4x page threshold)
+    interval: 30s
+    input_series:
+      - series: 'waypoint_redirect_seconds_count{outcome="found"}'
+        values: '0+1000x960'
+      - series: 'waypoint_redirect_seconds_count{outcome="error"}'
+        values: '0+8x960'
+    promql_expr_test:
+      - expr: ALERTS{alertname="WaypointAvailabilityBudgetBurnSlow", alertstate="firing"}
+        eval_time: 7h
+        exp_samples:
+          - labels: 'ALERTS{alertname="WaypointAvailabilityBudgetBurnSlow", alertstate="firing", severity="page", slo="availability"}'
+            value: 1
+      - expr: count(ALERTS{alertname="WaypointAvailabilityBudgetBurnFast", alertstate="firing"})
+        eval_time: 7h
+        exp_samples: []
+
+  - name: a 3-minute blip does not page, though it does file a ticket (it burns faster than the budget is earned)
+    interval: 30s
+    input_series:
+      - series: 'waypoint_redirect_seconds_count{outcome="found"}'
+        values: '0+300x240'
+      - series: 'waypoint_redirect_seconds_count{outcome="error"}'
+        values: '0x100 30+30x5 180x134'   # ~3 minutes of failures inside two hours, then flat
+    promql_expr_test:
+      - expr: count(ALERTS{alertname=~"WaypointAvailabilityBudgetBurn(Fast|Slow)", alertstate="firing"})
+        eval_time: 105m
+        exp_samples: []
+      - expr: ALERTS{alertname="WaypointAvailabilityBudgetBurnTicket", alertstate="firing"}
+        eval_time: 105m
+        exp_samples:
+          - labels: 'ALERTS{alertname="WaypointAvailabilityBudgetBurnTicket", alertstate="firing", severity="ticket", slo="availability"}'
+            value: 1
+
+  - name: nearly idle service never pages, even with 100% errors (traffic floor)
+    interval: 30s
+    input_series:
+      - series: 'waypoint_redirect_seconds_count{outcome="error"}'
+        values: '0+0.3x240'            # 0.01 req/s, all failing
+    promql_expr_test:
+      - expr: count(ALERTS{alertname=~"WaypointAvailabilityBudgetBurn.*", alertstate="firing"})
+        eval_time: 90m
+        exp_samples: []
+
+  # ---------------------------------------------------------------- latency
+  - name: 30% of redirects slower than 100 ms pages through the fast latency burn
+    interval: 30s
+    input_series:
+      - series: 'waypoint_redirect_seconds_count{outcome="found"}'
+        values: '0+300x240'
+      - series: 'waypoint_redirect_seconds_bucket{outcome="found", le="0.1"}'
+        values: '0+210x240'            # only 70% within 100 ms
+      - series: 'waypoint_redirect_seconds_bucket{outcome="found", le="+Inf"}'
+        values: '0+300x240'
+    promql_expr_test:
+      - expr: ALERTS{alertname="WaypointLatencyBudgetBurnFast", alertstate="firing"}
+        eval_time: 90m
+        exp_samples:
+          - labels: 'ALERTS{alertname="WaypointLatencyBudgetBurnFast", alertstate="firing", severity="page", slo="latency"}'
+            value: 1
+
+  - name: fast redirects keep the latency SLO quiet
+    interval: 30s
+    input_series:
+      - series: 'waypoint_redirect_seconds_count{outcome="found"}'
+        values: '0+300x240'
+      - series: 'waypoint_redirect_seconds_bucket{outcome="found", le="0.1"}'
+        values: '0+300x240'
+    promql_expr_test:
+      - expr: waypoint:redirect_slow_ratio:rate5m
+        eval_time: 90m
+        exp_samples:
+          - labels: '{__name__="waypoint:redirect_slow_ratio:rate5m"}'
+            value: 0
+      - expr: count(ALERTS{alertname=~"WaypointLatencyBudgetBurn.*", alertstate="firing"})
+        eval_time: 90m
+        exp_samples: []
+
+  # ---------------------------------------------------------------- causes
+  - name: Redis errors raise WaypointRedisDegraded after 30 seconds
+    interval: 30s
+    input_series:
+      - series: 'waypoint_cache_errors_total'
+        values: '0x10 5+5x20'          # errors start after 5 minutes
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="WaypointRedisDegraded", alertstate="firing"})
+        eval_time: 4m
+        exp_samples: []
+      - expr: ALERTS{alertname="WaypointRedisDegraded", alertstate="firing"}
+        eval_time: 12m
+        exp_samples:
+          - labels: 'ALERTS{alertname="WaypointRedisDegraded", alertstate="firing", severity="warning"}'
+            value: 1
+
+  - name: a target that stops answering raises WaypointDown
+    interval: 30s
+    input_series:
+      - series: 'up{job="waypoint"}'
+        values: '1x10 0x20'
+    promql_expr_test:
+      - expr: ALERTS{alertname="WaypointDown", alertstate="firing"}
+        eval_time: 10m
+        exp_samples:
+          - labels: 'ALERTS{alertname="WaypointDown", alertstate="firing", severity="page", job="waypoint"}'
+            value: 1
+      - expr: count(ALERTS{alertname="WaypointDown", alertstate="firing"})
+        eval_time: 4m
+        exp_samples: []

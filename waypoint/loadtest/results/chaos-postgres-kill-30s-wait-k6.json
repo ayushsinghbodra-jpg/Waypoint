@@ -1,0 +1,440 @@
+{
+    "metrics": {
+        "iterations": {
+            "count": 39772,
+            "rate": 154.31545449550063
+        },
+        "http_req_duration{phase:outage,kind:hit}": {
+            "avg": 6291.776556939615,
+            "min": 195.725344,
+            "med": 5000.037929,
+            "max": 20533.30869,
+            "p(90)": 5032.668014999999,
+            "p(95)": 20325.9499439,
+            "thresholds": {
+                "p(95)<1000000": false
+            }
+        },
+        "http_req_duration{phase:outage}": {
+            "avg": 6301.256406702309,
+            "min": 195.725344,
+            "med": 5000.032346,
+            "max": 20533.30869,
+            "p(90)": 5038.2803380000005,
+            "p(95)": 20325.5099676,
+            "thresholds": {
+                "p(95)<1000000": false
+            }
+        },
+        "http_req_failed{phase:before,kind:hit}": {
+            "passes": 22,
+            "fails": 9031,
+            "thresholds": {
+                "rate<=1": false
+            },
+            "value": 0.002430133657351154
+        },
+        "http_req_failed{phase:outage}": {
+            "passes": 2847,
+            "fails": 156,
+            "thresholds": {
+                "rate<=1": false
+            },
+            "value": 0.948051948051948
+        },
+        "http_req_duration": {
+            "max": 20533.30869,
+            "p(90)": 5000.3902477,
+            "p(95)": 5856.1947579,
+            "avg": 1301.585836133353,
+            "min": 1.80856,
+            "med": 44.5746515
+        },
+        "http_req_failed{phase:after}": {
+            "passes": 3182,
+            "fails": 23517,
+            "thresholds": {
+                "rate<=1": false
+            },
+            "value": 0.11918049365144762
+        },
+        "http_req_failed{phase:outage,kind:hit}": {
+            "fails": 142,
+            "passes": 2541,
+            "thresholds": {
+                "rate<=1": false
+            },
+            "value": 0.9470741707044353
+        },
+        "dropped_iterations": {
+            "count": 39794,
+            "rate": 154.4008145477711
+        },
+        "data_received": {
+            "count": 12325950,
+            "rate": 47824.71528559831
+        },
+        "http_req_connecting": {
+            "min": 0,
+            "med": 0,
+            "max": 1062.486114,
+            "p(90)": 0.3353829000000001,
+            "p(95)": 0.7612340499999943,
+            "avg": 3.0844077134073493
+        },
+        "http_req_failed": {
+            "passes": 6254,
+            "fails": 33918,
+            "value": 0.15568057353380463
+        },
+        "iteration_duration": {
+            "avg": 1490.0510306518804,
+            "min": 2.029996,
+            "med": 47.257207,
+            "max": 25027.418597,
+            "p(90)": 5002.177566,
+            "p(95)": 8538.830183949998
+        },
+        "http_reqs": {
+            "count": 40172,
+            "rate": 155.86745544587276
+        },
+        "http_req_failed{phase:after,kind:hit}": {
+            "passes": 2834,
+            "fails": 21202,
+            "thresholds": {
+                "rate<=1": false
+            },
+            "value": 0.11790647362289898
+        },
+        "http_req_duration{expected_response:true}": {
+            "p(90)": 1232.3507605999998,
+            "p(95)": 2823.9132101499995,
+            "avg": 403.98173622881944,
+            "min": 1.80856,
+            "med": 27.4235605,
+            "max": 20326.476117
+        },
+        "http_req_duration{phase:after,kind:hit}": {
+            "avg": 1189.9364341630085,
+            "min": 1.80856,
+            "med": 49.8259085,
+            "max": 9599.118674,
+            "p(90)": 5002.3870289999995,
+            "p(95)": 6207.70400975,
+            "thresholds": {
+                "p(95)<1000000": false
+            }
+        },
+        "vus_max": {
+            "value": 2613,
+            "min": 200,
+            "max": 2613
+        },
+        "redirects_ok": {
+            "count": 30375,
+            "rate": 117.85507216888342
+        },
+        "http_req_failed{phase:before}": {
+            "passes": 25,
+            "fails": 10045,
+            "thresholds": {
+                "rate<=1": false
+            },
+            "value": 0.0024826216484607746
+        },
+        "http_req_sending": {
+            "avg": 0.9148579646022076,
+            "min": 0.007669,
+            "med": 0.036138,
+            "max": 6492.495112,
+            "p(90)": 0.13413600000000017,
+            "p(95)": 0.3911961499999992
+        },
+        "http_req_tls_handshaking": {
+            "p(95)": 0,
+            "avg": 0,
+            "min": 0,
+            "med": 0,
+            "max": 0,
+            "p(90)": 0
+        },
+        "http_req_duration{phase:after}": {
+            "med": 53.026821,
+            "max": 9830.685498,
+            "p(90)": 5002.683836,
+            "p(95)": 6221.5180396,
+            "avg": 1196.972428836289,
+            "min": 1.80856,
+            "thresholds": {
+                "p(95)<1000000": false
+            }
+        },
+        "http_req_duration{phase:before,kind:hit}": {
+            "p(90)": 193.33543220000004,
+            "p(95)": 350.9792481999998,
+            "avg": 125.52223931006327,
+            "min": 2.57021,
+            "med": 19.825355,
+            "max": 20481.341259,
+            "thresholds": {
+                "p(95)<1000000": false
+            }
+        },
+        "http_req_receiving": {
+            "avg": 6.6437099893209055,
+            "min": 0,
+            "med": 0.09195600000000001,
+            "max": 6963.946496,
+            "p(90)": 0.2965614,
+            "p(95)": 0.7548217999999999
+        },
+        "http_req_duration{phase:before}": {
+            "min": 2.57021,
+            "med": 21.102096500000002,
+            "max": 20481.341259,
+            "p(90)": 226.48245050000006,
+            "p(95)": 455.58888124999964,
+            "avg": 138.89070594895733,
+            "thresholds": {
+                "p(95)<1000000": false
+            }
+        },
+        "data_sent": {
+            "count": 3098052,
+            "rate": 12020.449120755675
+        },
+        "vus": {
+            "value": 0,
+            "min": 0,
+            "max": 2554
+        },
+        "http_req_waiting": {
+            "avg": 1294.0272681794306,
+            "min": 0.046011,
+            "med": 43.5173335,
+            "max": 20533.279435,
+            "p(90)": 5000.2828514,
+            "p(95)": 5815.9266007999995
+        },
+        "http_req_blocked": {
+            "avg": 3.471736247361339,
+            "min": 0.002791,
+            "med": 0.012365,
+            "max": 1168.440346,
+            "p(90)": 0.4876166000000001,
+            "p(95)": 1.2400165999999997
+        }
+    },
+    "setup_data": {
+        "codes": [
+            "wo7XWywMGV",
+            "ZX8QMlyz86",
+            "ro8dZrjX7e",
+            "v4795kPL7m",
+            "PLq1mvekqV",
+            "jM73NvEjGx",
+            "an8DRZx57Z",
+            "ZbqNzJPVqL",
+            "5Z8vkxdAGp",
+            "ovGVdj61q9",
+            "VaGaedmZGm",
+            "1QG4krRN8O",
+            "YV82NvLN8j",
+            "QRGRB5gaGd",
+            "RpqoLlXV8x",
+            "OlqrMpXJ7e",
+            "aVGwxgXD7Z",
+            "4Xqxle3aqk",
+            "DKqgdgXY8v",
+            "z17eKwXw80",
+            "xKGk9OXKqr",
+            "Wg8ENj3KGd",
+            "4VqObNr37y",
+            "bnqBJy3nqz",
+            "Owq5EwdVqM",
+            "1r8mv34PG0",
+            "W5qWNjBP7n",
+            "MVGP49waGk",
+            "d38jlEXw7N",
+            "ALGJaW4X8p",
+            "mlGyekdlGk",
+            "mEqnpdvwGV",
+            "3AqApv3679",
+            "Mzql4lXXqA",
+            "VJqKbW3A7Y",
+            "lVq6OxL184",
+            "lkqY4Vmg7o",
+            "zEGZVjW0Gr",
+            "WN8Lgv3pqV",
+            "KoqzAEoM7b",
+            "JN8b39KMG0",
+            "xv8MeL3D82",
+            "yV80nRLl7E",
+            "03GpkMXj8L",
+            "wo7XWy5MGV",
+            "ZX8QMlxz86",
+            "ro8dZrYX7e",
+            "v4795k3L7m",
+            "PLq1mvLkqV",
+            "jM73NvLjGx",
+            "an8DRZN57Z",
+            "ZbqNzJvVqL",
+            "5Z8vkxXAGp",
+            "ovGVdjO1q9",
+            "VaGaedlZGm",
+            "1QG4kraN8O",
+            "YV82Nv9N8j",
+            "QRGRB5vaGd",
+            "RpqoLloV8x",
+            "OlqrMpmJ7e",
+            "aVGwxgyD7Z",
+            "4Xqxlenaqk",
+            "DKqgdgvY8v",
+            "z17eKwvw80",
+            "xKGk9OgKqr",
+            "Wg8ENjWKGd",
+            "4VqObNY37y",
+            "bnqBJyBnqz",
+            "Owq5Ew9VqM",
+            "1r8mv3kPG0",
+            "W5qWNjvP7n",
+            "OlqrMpmV7e",
+            "aVGwxgyJ7Z",
+            "4Xqxlen9qk",
+            "DKqgdgvr8v",
+            "z17eKwvP80",
+            "xKGk9Og6qr",
+            "Wg8ENjW3Gd",
+            "4VqObNYY7y",
+            "bnqBJyB2qz",
+            "Owq5Ew9DqM",
+            "1r8mv3kyG0",
+            "W5qWNjva7n",
+            "MVGP49ZPGk",
+            "d38jlExV7N",
+            "ALGJaWnD8p",
+            "mlGyekAXGk",
+            "mEqnpdEWGV",
+            "3AqApvOg79",
+            "Mzql4leAqA",
+            "VJqKbWAe7Y",
+            "lVq6Ox9684",
+            "lkqY4VvB7o",
+            "zEGZVjRJGr",
+            "WN8LgvlAqV",
+            "KoqzAElx7b",
+            "JN8b39vVG0",
+            "xv8MeLKz82",
+            "yV80nR9m7E",
+            "03GpkMe48L",
+            "wo7XWyoWGV",
+            "ZX8QMl2L86",
+            "ro8dZrnd7e",
+            "v4795kbm7m",
+            "PLq1mvbAqV",
+            "jM73NvbgGx",
+            "an8DRZ2k7Z",
+            "ZbqNzJ2JqL",
+            "5Z8vkxmWGp",
+            "ovGVdjxwq9",
+            "VaGaedjPGm",
+            "1QG4krbM8O",
+            "YV82NvbZ8j",
+            "QRGRB521Gd",
+            "RpqoLlgM8x",
+            "OlqrMpEV7e",
+            "aVGwxgWJ7Z",
+            "4XqxleP9qk",
+            "DKqgdgKr8v",
+            "z17eKwAP80",
+            "xKGk9OL6qr",
+            "Wg8ENj23Gd",
+            "4VqObN2Y7y",
+            "bnqBJy22qz",
+            "Owq5EwbDqM",
+            "1r8mv3wyG0",
+            "W5qWNjga7n",
+            "MVGP492PGk",
+            "d38jlEZV7N",
+            "ALGJaW2D8p",
+            "mlGyekjXGk",
+            "mEqnpdxWGV",
+            "3AqApv2g79",
+            "Mzql4lrAqA",
+            "VJqKbW2e7Y",
+            "lVq6Ox1684",
+            "lkqY4VkB7o",
+            "zEGZVjEJGr",
+            "WN8Lgv2AqV",
+            "KoqzAEJx7b",
+            "JN8b39JVG0",
+            "xv8MeL2z82",
+            "yV80nR3m7E",
+            "03GpkMw48L",
+            "wo7XWyxWGV",
+            "ZX8QMldL86",
+            "ro8dZrJd7e",
+            "v4795kDm7m",
+            "PLq1mvDAqV",
+            "jM73NvDgGx",
+            "an8DRZdk7Z",
+            "ZbqNzJdJqL",
+            "5Z8vkxOWGp",
+            "ovGVdjowq9",
+            "VaGaedWPGm",
+            "1QG4krDM8O",
+            "YV82NvDZ8j",
+            "QRGRB5d1Gd",
+            "RpqoLlrM8x",
+            "OlqrMpgV7e",
+            "aVGwxgBJ7Z",
+            "4Xqxle59qk",
+            "DKqgdgAr8v",
+            "z17eKwyP80",
+            "xKGk9OY6qr",
+            "Wg8ENjV3Gd",
+            "4VqObNdY7y",
+            "bnqBJyN2qz",
+            "Owq5EwDDqM",
+            "1r8mv3LyG0",
+            "W5qWNjwa7n",
+            "OlqrMpgl7e",
+            "aVGwxgBQ7Z",
+            "4Xqxle52qk",
+            "DKqgdgAW8v",
+            "z17eKwyx80",
+            "xKGk9OYoqr",
+            "Wg8ENjVPGd",
+            "4VqObNdB7y",
+            "bnqBJyN9qz",
+            "Owq5EwD5qM",
+            "1r8mv3L1G0",
+            "W5qWNjwp7n",
+            "MVGP49orGk",
+            "d38jlE6k7N",
+            "ALGJaWdY8p",
+            "mlGyekm0Gk",
+            "mEqnpdnLGV",
+            "3AqApvLp79",
+            "Mzql4lJVqA",
+            "VJqKbW0x7Y",
+            "lVq6OxPg84",
+            "lkqY4V167o",
+            "zEGZVj0MGr",
+            "WN8Lgv04qV",
+            "KoqzAE4E7b",
+            "JN8b39eXG0",
+            "xv8MeL0482",
+            "yV80nRE67E",
+            "03GpkMlm8L"
+        ]
+    },
+    "root_group": {
+        "id": "d41d8cd98f00b204e9800998ecf8427e",
+        "groups": {},
+        "checks": {},
+        "name": "",
+        "path": ""
+    }
+}

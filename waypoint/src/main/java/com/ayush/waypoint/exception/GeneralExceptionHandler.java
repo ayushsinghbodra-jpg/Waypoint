@@ -61,6 +61,26 @@ public class GeneralExceptionHandler {
         return newResponse(e, HttpStatus.BAD_REQUEST);
     }
 
+    @ExceptionHandler(AliasTakenException.class)
+    public ResponseEntity<?> handleConflict(AliasTakenException e) {
+        return newResponse(e, HttpStatus.CONFLICT);
+    }
+
+    @ExceptionHandler(EmailTakenException.class)
+    public ResponseEntity<?> handleEmailTaken(EmailTakenException e) {
+        return newResponse(e, HttpStatus.CONFLICT);
+    }
+
+    @ExceptionHandler(UnauthorizedException.class)
+    public ResponseEntity<?> handleUnauthorized(UnauthorizedException e) {
+        return newResponse(e, HttpStatus.UNAUTHORIZED);
+    }
+
+    @ExceptionHandler(ForbiddenException.class)
+    public ResponseEntity<?> handleForbidden(ForbiddenException e) {
+        return newResponse(e, HttpStatus.FORBIDDEN);
+    }
+
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
     public ResponseEntity<?> handleMethodNotAllowedException(Exception e) {
         log.debug("Method not allowed exception occured : {}", e.getMessage(), e);
@@ -77,7 +97,7 @@ public class GeneralExceptionHandler {
     @ExceptionHandler({Exception.class, RuntimeException.class})
     public ResponseEntity<?> handleException(Exception e) {
         log.error("Unexpected exception occurred: {}", e.getMessage(), e);
-        return newResponse(e, HttpStatus.INTERNAL_SERVER_ERROR);
+        return newResponse("Internal server error", HttpStatus.INTERNAL_SERVER_ERROR);
     }
 }
 

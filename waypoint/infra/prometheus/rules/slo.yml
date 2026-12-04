@@ -1,0 +1,176 @@
+# Recording rules and burn-rate alerts for the SLOs in docs/SLO.md.
+#
+# Error-budget burn rate = (observed bad ratio) / (allowed bad ratio). A burn rate of 1 uses exactly
+# the whole budget by the end of the SLO window; 14.4 uses 2% of a 30-day budget in one hour.
+# Each alert needs a long AND a short window to be over the threshold (multi-window, multi-burn-rate,
+# from the Google SRE Workbook): the long window proves it matters, the short one proves it is still happening.
+groups:
+  - name: waypoint-sli
+    interval: 30s
+    rules:
+      # ---- SLI 1: availability = redirects that did not end in a server error --------------------
+      - record: waypoint:redirect_error_ratio:rate5m
+        expr: |
+          sum(rate(waypoint_redirect_seconds_count{outcome="error"}[5m]))
+          / clamp_min(sum(rate(waypoint_redirect_seconds_count[5m])), 1e-9)
+      - record: waypoint:redirect_error_ratio:rate30m
+        expr: |
+          sum(rate(waypoint_redirect_seconds_count{outcome="error"}[30m]))
+          / clamp_min(sum(rate(waypoint_redirect_seconds_count[30m])), 1e-9)
+      - record: waypoint:redirect_error_ratio:rate1h
+        expr: |
+          sum(rate(waypoint_redirect_seconds_count{outcome="error"}[1h]))
+          / clamp_min(sum(rate(waypoint_redirect_seconds_count[1h])), 1e-9)
+      - record: waypoint:redirect_error_ratio:rate6h
+        expr: |
+          sum(rate(waypoint_redirect_seconds_count{outcome="error"}[6h]))
+          / clamp_min(sum(rate(waypoint_redirect_seconds_count[6h])), 1e-9)
+      - record: waypoint:redirect_error_ratio:rate3d
+        expr: |
+          sum(rate(waypoint_redirect_seconds_count{outcome="error"}[3d]))
+          / clamp_min(sum(rate(waypoint_redirect_seconds_count[3d])), 1e-9)
+
+      # ---- SLI 2: latency = share of successful redirects answered in over 100 ms ----------------
+      - record: waypoint:redirect_slow_ratio:rate5m
+        expr: |
+          1 - (
+            sum(rate(waypoint_redirect_seconds_bucket{outcome="found",le="0.1"}[5m]))
+            / clamp_min(sum(rate(waypoint_redirect_seconds_count{outcome="found"}[5m])), 1e-9)
+          )
+      - record: waypoint:redirect_slow_ratio:rate30m
+        expr: |
+          1 - (
+            sum(rate(waypoint_redirect_seconds_bucket{outcome="found",le="0.1"}[30m]))
+            / clamp_min(sum(rate(waypoint_redirect_seconds_count{outcome="found"}[30m])), 1e-9)
+          )
+      - record: waypoint:redirect_slow_ratio:rate1h
+        expr: |
+          1 - (
+            sum(rate(waypoint_redirect_seconds_bucket{outcome="found",le="0.1"}[1h]))
+            / clamp_min(sum(rate(waypoint_redirect_seconds_count{outcome="found"}[1h])), 1e-9)
+          )
+      - record: waypoint:redirect_slow_ratio:rate6h
+        expr: |
+          1 - (
+            sum(rate(waypoint_redirect_seconds_bucket{outcome="found",le="0.1"}[6h]))
+            / clamp_min(sum(rate(waypoint_redirect_seconds_count{outcome="found"}[6h])), 1e-9)
+          )
+      - record: waypoint:redirect_slow_ratio:rate3d
+        expr: |
+          1 - (
+            sum(rate(waypoint_redirect_seconds_bucket{outcome="found",le="0.1"}[3d]))
+            / clamp_min(sum(rate(waypoint_redirect_seconds_count{outcome="found"}[3d])), 1e-9)
+          )
+
+      # Traffic, used both on the dashboard and to keep the alerts quiet when nobody is using the service.
+      - record: waypoint:redirect_requests:rate5m
+        expr: sum(rate(waypoint_redirect_seconds_count[5m]))
+      - record: waypoint:redirect_requests:rate1h
+        expr: sum(rate(waypoint_redirect_seconds_count[1h]))
+
+  - name: waypoint-slo-alerts
+    rules:
+      # Availability SLO 99.9%  ->  error budget 0.1%
+      - alert: WaypointAvailabilityBudgetBurnFast
+        expr: |
+          waypoint:redirect_error_ratio:rate1h > (14.4 * 0.001)
+          and waypoint:redirect_error_ratio:rate5m > (14.4 * 0.001)
+          and waypoint:redirect_requests:rate1h > 0.05
+        for: 2m
+        labels: {severity: page, slo: availability}
+        annotations:
+          summary: "Redirect error budget burning at 14.4x or more (2% of the 30-day budget per hour)"
+          description: "{{ $value | humanizePercentage }} of redirects failed over the last 5 minutes. Runbook: docs/RUNBOOK.md#waypointavailabilitybudgetburnfast"
+      - alert: WaypointAvailabilityBudgetBurnSlow
+        expr: |
+          waypoint:redirect_error_ratio:rate6h > (6 * 0.001)
+          and waypoint:redirect_error_ratio:rate30m > (6 * 0.001)
+          and waypoint:redirect_requests:rate1h > 0.05
+        for: 5m
+        labels: {severity: page, slo: availability}
+        annotations:
+          summary: "Redirect error budget burning at 6x or more (5% of the 30-day budget in six hours)"
+          description: "Runbook: docs/RUNBOOK.md#waypointavailabilitybudgetburnslow"
+      - alert: WaypointAvailabilityBudgetBurnTicket
+        expr: |
+          waypoint:redirect_error_ratio:rate3d > (1 * 0.001)
+          and waypoint:redirect_error_ratio:rate6h > (1 * 0.001)
+          and waypoint:redirect_requests:rate1h > 0.05
+        for: 15m
+        labels: {severity: ticket, slo: availability}
+        annotations:
+          summary: "Redirect errors are using the error budget faster than it is earned"
+          description: "Runbook: docs/RUNBOOK.md#waypointavailabilitybudgetburnticket"
+
+      # Latency SLO: 99% of successful redirects under 100 ms  ->  budget 1%
+      - alert: WaypointLatencyBudgetBurnFast
+        expr: |
+          waypoint:redirect_slow_ratio:rate1h > (14.4 * 0.01)
+          and waypoint:redirect_slow_ratio:rate5m > (14.4 * 0.01)
+          and waypoint:redirect_requests:rate1h > 0.05
+        for: 2m
+        labels: {severity: page, slo: latency}
+        annotations:
+          summary: "Latency budget burning at 14.4x or more: over 14% of redirects slower than 100 ms"
+          description: "Runbook: docs/RUNBOOK.md#waypointlatencybudgetburnfast"
+      - alert: WaypointLatencyBudgetBurnSlow
+        expr: |
+          waypoint:redirect_slow_ratio:rate6h > (6 * 0.01)
+          and waypoint:redirect_slow_ratio:rate30m > (6 * 0.01)
+          and waypoint:redirect_requests:rate1h > 0.05
+        for: 5m
+        labels: {severity: ticket, slo: latency}
+        annotations:
+          summary: "Latency budget burning at 6x or more"
+          description: "Runbook: docs/RUNBOOK.md#waypointlatencybudgetburnslow"
+
+  - name: waypoint-causes
+    rules:
+      - alert: WaypointDown
+        expr: up{job="waypoint"} == 0
+        for: 1m
+        labels: {severity: page}
+        annotations:
+          summary: "Prometheus cannot scrape Waypoint"
+          description: "Runbook: docs/RUNBOOK.md#waypointdown"
+      - alert: WaypointRedisDegraded
+        expr: rate(waypoint_cache_errors_total[1m]) > 0
+        for: 30s
+        labels: {severity: warning}
+        annotations:
+          summary: "Redis is failing: redirects are served from PostgreSQL and rate limits are per instance"
+          description: "Runbook: docs/RUNBOOK.md#waypointredisdegraded"
+      - alert: WaypointClickFallbackActive
+        expr: rate(waypoint_clicks_fallback_total[5m]) > 0
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: "Clicks are being written straight to PostgreSQL because the Redis buffer is unavailable"
+          description: "Runbook: docs/RUNBOOK.md#waypointclickfallbackactive"
+      - alert: WaypointClickFlushFailing
+        expr: increase(waypoint_clicks_flush_failures_total[5m]) >= 3
+        labels: {severity: warning}
+        annotations:
+          summary: "The click flush has failed repeatedly; buffered clicks are piling up in Redis"
+          description: "Runbook: docs/RUNBOOK.md#waypointclickflushfailing"
+      - alert: WaypointRateLimitBackendErrors
+        expr: rate(waypoint_ratelimit_backend_errors_total[5m]) > 0
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: "Distributed rate limiting is failing and has fallen back to per-instance limits"
+          description: "Runbook: docs/RUNBOOK.md#waypointratelimitbackenderrors"
+      - alert: WaypointDbPoolSaturated
+        expr: max(hikaricp_connections_pending) > 0
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "Requests are waiting for a database connection"
+          description: "Runbook: docs/RUNBOOK.md#waypointdbpoolsaturated"
+      - alert: WaypointHeapNearlyFull
+        expr: sum(jvm_memory_used_bytes{area="heap"}) / sum(jvm_memory_max_bytes{area="heap"}) > 0.9
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "JVM heap above 90% for 10 minutes"
+          description: "Runbook: docs/RUNBOOK.md#waypointheapnearlyfull"

@@ -1,5 +1,3 @@
-version: "3.9"
-
 services:
   app:
     build:
@@ -7,7 +5,7 @@ services:
       dockerfile: Dockerfile
     container_name: waypoint-app
     ports:
-      - "8080:8080"
+      - "${APP_HOST_PORT:-8080}:8080"
     environment:
       # Matches your actual .env keys exactly. Only DB_URL and REDIS_HOST
       # change from your local .env — they now point at the compose service
@@ -18,8 +16,13 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:-password}
       REDIS_HOST: redis
       REDIS_PORT: 6379
-      BASE_URL: http://localhost:8080/
+      BASE_URL: ${BASE_URL:-http://localhost:8080/}
       HASH_ID_SALT: ${HASH_ID_SALT}
+      # One JSON object per log line, with the request id as a field.
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
+      # Send every trace to Jaeger (production uses a lower sampling rate).
+      OTLP_TRACES_ENDPOINT: http://jaeger:4318/v1/traces
+      TRACING_SAMPLE_RATE: "1.0"
     depends_on:
       postgres:
         condition: service_healthy
@@ -35,7 +38,7 @@ services:
       POSTGRES_USER: ${DB_USERNAME:-ayush}
       POSTGRES_PASSWORD: ${DB_PASSWORD:-password}
     ports:
-      - "5432:5432"
+      - "${POSTGRES_HOST_PORT:-5432}:5432"
     volumes:
       - waypoint-postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -49,7 +52,7 @@ services:
     image: redis:alpine
     container_name: waypoint-redis
     ports:
-      - "6379:6379"
+      - "${REDIS_HOST_PORT:-6379}:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -57,5 +60,45 @@ services:
       retries: 5
     restart: unless-stopped
 
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    container_name: waypoint-jaeger
+    ports:
+      - "${JAEGER_UI_HOST_PORT:-16686}:16686"
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    container_name: waypoint-prometheus
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=7d"]
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/prometheus/rules:/etc/prometheus/rules:ro
+      - waypoint-prometheus-data:/prometheus
+    ports:
+      - "${PROMETHEUS_HOST_PORT:-9090}:9090"
+    depends_on:
+      - app
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:12.2.0
+    container_name: waypoint-grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - waypoint-grafana-data:/var/lib/grafana
+    ports:
+      - "${GRAFANA_HOST_PORT:-3000}:3000"
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
 volumes:
   waypoint-postgres-data:
+  waypoint-prometheus-data:
+  waypoint-grafana-data:

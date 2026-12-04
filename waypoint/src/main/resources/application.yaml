@@ -1,22 +1,105 @@
 spring:
+  application:
+    name: waypoint
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/waypoint}
     driver-class-name: org.postgresql.Driver
+    hikari:
+      # How long a request waits for a database connection before failing. Hikari's default is 30 s, which turns
+      # a database outage into a frozen application (all request threads wait). See docs/CHAOS.md.
+      connection-timeout: ${DB_CONNECTION_TIMEOUT:2000}
+      validation-timeout: 1000
     username: ${DB_USERNAME:ayush}
     password: ${DB_PASSWORD:password}
   jpa:
     database-platform: org.hibernate.dialect.PostgreSQLDialect
     hibernate:
-      ddl-auto: update
+      ddl-auto: validate
     open-in-view: false
 
   data:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
-  cache:
-    type: redis
+      # Short on purpose: a Redis that stops answering must cost a request milliseconds, not a minute.
+      timeout: ${REDIS_TIMEOUT:250ms}
+      connect-timeout: ${REDIS_CONNECT_TIMEOUT:500ms}
 
 short-server:
   base-url: ${BASE_URL:http://localhost:8080/}
   hash-id-salt : ${HASH_ID_SALT}
+
+  clicks:
+    # Count clicks in Redis and flush them to Postgres in batches. false = one UPDATE per redirect.
+    buffered: ${CLICKS_BUFFERED:true}
+    flush-interval: ${CLICKS_FLUSH_INTERVAL:PT5S}
+
+  cache:
+    ttl: ${CACHE_TTL:24h}
+    negative-ttl: ${CACHE_NEGATIVE_TTL:60s}
+
+  rate-limit:
+    # Keep rate-limit counters in Redis so limits hold across replicas (falls back to local if Redis is down).
+    distributed: ${RATE_LIMIT_DISTRIBUTED:true}
+    api:
+      capacity: ${API_RATE_LIMIT_CAPACITY:30}
+      window: ${API_RATE_LIMIT_WINDOW:1m}
+    read:
+      capacity: ${READ_RATE_LIMIT_CAPACITY:300}
+      window: ${READ_RATE_LIMIT_WINDOW:1m}
+    auth:
+      capacity: ${AUTH_RATE_LIMIT_CAPACITY:10}
+      window: ${AUTH_RATE_LIMIT_WINDOW:1m}
+    redirect:
+      capacity: ${REDIRECT_RATE_LIMIT_CAPACITY:120}
+      window: ${REDIRECT_RATE_LIMIT_WINDOW:1m}
+
+server:
+  # Forwarded headers (X-Forwarded-For etc.) are IGNORED unless this is "native".
+  # Behind a reverse proxy set FORWARD_HEADERS_STRATEGY=native and list the
+  # proxy addresses (regex) in TRUSTED_PROXIES; only requests that arrive from
+  # one of those addresses are allowed to say who the real client is.
+  forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:none}
+  tomcat:
+    remoteip:
+      internal-proxies: ${TRUSTED_PROXIES:127\.0\.0\.1|0:0:0:0:0:0:0:1|::1}
+
+management:
+  tracing:
+    # Fraction of requests traced. 1.0 in the dev stack, 0.1 by default elsewhere. 0 turns tracing off.
+    sampling:
+      probability: ${TRACING_SAMPLE_RATE:0.1}
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
+  otlp:
+    metrics:
+      export:
+        enabled: false   # metrics go to Prometheus; only traces use OTLP
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        # Ready = able to serve traffic. Redis is deliberately not required: lookups
+        # fall back to the database if it is unavailable.
+        readiness:
+          include: readinessState,db
+  metrics:
+    tags:
+      application: waypoint
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+
+logging:
+  pattern:
+    # Plain-text logs carry the request id too. For JSON logs set
+    # LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs (the request id is then a field).
+    correlation: "[%X{requestId:-},%X{traceId:-}] "
